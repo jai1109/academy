@@ -12,7 +12,14 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  logFirestoreError,
+  OperationType,
+} from '../firebase';
 import { BOOTSTRAPPED_ADMIN_EMAIL, OPTIONAL_PHONE_REGEX } from '../data/catalog';
 import type { UserProfile } from '../types/academy';
 
@@ -45,6 +52,47 @@ function sanitizeName(raw: string | null | undefined, email: string | null | und
   return base.length >= 2 ? base : 'Student';
 }
 
+function getFriendlyAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  const message = err instanceof Error ? err.message : '';
+
+  if (
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request' ||
+    message.includes('popup-closed-by-user') ||
+    message.includes('cancelled-popup-request')
+  ) {
+    return 'Sign-in window was closed before completing login. Please try again.';
+  }
+  if (code === 'auth/popup-blocked' || message.includes('popup-blocked')) {
+    return 'Your browser blocked the sign-in popup. Please allow popups for this site and try again.';
+  }
+  if (code === 'auth/unauthorized-domain' || message.includes('unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return `Google Sign-In is not authorized on "${host}". Please open the app from its authorized URL or add this host in Firebase Console → Authentication → Authorized domains.`;
+  }
+  if (code === 'auth/operation-not-allowed' || message.includes('operation-not-allowed')) {
+    return 'Google Sign-In is currently disabled in Firebase Authentication settings.';
+  }
+  if (code === 'auth/network-request-failed' || message.includes('network-request-failed')) {
+    return 'Network error while contacting Google Sign-In. Check your connection and try again.';
+  }
+  if (
+    code === 'auth/web-storage-unsupported' ||
+    message.includes('web-storage-unsupported') ||
+    message.includes('missing initial state')
+  ) {
+    return 'Browser storage or cookies are blocked in this frame. Please allow cookies or open the app in a new tab.';
+  }
+  if (code) {
+    return `Could not sign in with Google (${code.replace('auth/', '')}). Please try again.`;
+  }
+  return 'Could not sign in with Google right now. Please try again.';
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -75,7 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const profilePath = `users/${activeUser.uid}`;
         const userRef = doc(db, 'users', activeUser.uid);
 
-        try {
+        const syncOnce = async () => {
           const snap = await getDoc(userRef);
           if (snap.exists()) {
             const existing = snap.data() as UserProfile;
@@ -84,6 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
             if (
               activeUser.emailVerified &&
+              existing.role === 'student' &&
               (nextName !== existing.displayName || nextPhone !== existing.phone)
             ) {
               await updateDoc(userRef, {
@@ -112,10 +161,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const createdSnap = await getDoc(userRef);
             if (createdSnap.exists()) {
               setProfile(createdSnap.data() as UserProfile);
+            } else {
+              setProfile({
+                ...newDoc,
+                createdAt: null,
+                updatedAt: null,
+              });
             }
           }
-        } catch (error) {
-          handleFirestoreError(error, OperationType.WRITE, profilePath);
+        };
+
+        try {
+          await syncOnce();
+        } catch (firstError) {
+          // Retry once after refreshing the Firebase ID token in case auth just completed
+          try {
+            await activeUser.getIdToken(true);
+            if (!auth.currentUser || auth.currentUser.uid !== activeUser.uid) return;
+            await syncOnce();
+          } catch (retryError) {
+            logFirestoreError(retryError ?? firstError, OperationType.WRITE, profilePath);
+            throw retryError;
+          }
         }
       };
 
@@ -188,8 +255,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         verifyingAdminRef.current = true;
       }
       try {
-        const credential = await signInWithPopup(auth, googleProvider);
-        const adminFlag = await checkAdminStatus(credential.user);
+        let signedInUser: User;
+        try {
+          const credential = await signInWithPopup(auth, googleProvider);
+          signedInUser = credential.user;
+        } catch (authErr) {
+          console.error('Google Sign-In error:', authErr);
+          setAuthError(getFriendlyAuthError(authErr));
+          return { ok: false, isAdmin: false };
+        }
+
+        const adminFlag = await checkAdminStatus(signedInUser);
 
         if (options?.requireAdmin && !adminFlag) {
           await firebaseSignOut(auth);
@@ -202,22 +278,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return { ok: false, isAdmin: false };
         }
 
-        await ensureUserProfileDoc(credential.user, details);
+        setUser(signedInUser);
         setIsAdmin(adminFlag);
         setAuthReady(true);
-        return { ok: true, isAdmin: adminFlag };
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unable to complete sign-in.';
-        if (message.includes('popup-closed-by-user') || message.includes('cancelled-popup-request')) {
-          setAuthError('Sign-in window was closed before completing login. Please try again.');
-        } else if (message.includes('popup-blocked')) {
-          setAuthError(
-            'Your browser blocked the sign-in popup. Please allow popups for this site.'
+
+        // Do not reject a successful Google sign-in if the Firestore profile sync fails transiently
+        try {
+          await ensureUserProfileDoc(signedInUser, details);
+        } catch (profileErr) {
+          console.warn('Signed in with Google, but profile sync will retry later:', profileErr);
+          setProfile((prev) =>
+            prev ?? {
+              uid: signedInUser.uid,
+              displayName: sanitizeName(
+                details?.displayName?.trim() || signedInUser.displayName,
+                signedInUser.email
+              ),
+              email: (signedInUser.email ?? '').slice(0, 160),
+              phone:
+                details?.phone && OPTIONAL_PHONE_REGEX.test(details.phone.trim())
+                  ? details.phone.trim().slice(0, 24)
+                  : '',
+              role: 'student',
+              createdAt: null,
+              updatedAt: null,
+            }
           );
-        } else {
-          setAuthError('Could not sign in with Google right now. Please try again.');
         }
-        return { ok: false, isAdmin: false };
+
+        return { ok: true, isAdmin: adminFlag };
       } finally {
         verifyingAdminRef.current = false;
         setSigningIn(false);
