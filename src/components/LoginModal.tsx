@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { PHONE_REGEX } from '../data/catalog';
+import { ACADEMY_IMAGES, PHONE_REGEX } from '../data/catalog';
 import type { TrackType } from '../types/academy';
 
 export type LoginStep = 'choose_track' | 'student_login' | 'admin_login';
@@ -171,8 +171,16 @@ export function LoginModal({
         {/* Top bar: role tabs or brand + close button */}
         <div className="flex items-center justify-between gap-3">
           {step === 'choose_track' ? (
-            <span className="font-[family-name:var(--font-display)] text-sm font-bold text-slate-900">
-              Byte<span className="text-sky-600">Bridge</span> Academy
+            <span className="inline-flex items-center gap-2 font-[family-name:var(--font-display)] text-sm font-bold text-slate-900">
+              <img
+                src={ACADEMY_IMAGES.logo}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="h-7 w-7 object-contain mix-blend-multiply shrink-0"
+              />
+              <span>
+                Byte<span className="text-sky-600">Bridge</span> Academy
+              </span>
             </span>
           ) : (
             <div

@@ -134,3 +134,18 @@ export interface DemoRequest {
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
+
+export interface AdminEmailRecord {
+  email: string;
+  label: string;
+  addedByUid: string;
+  addedByEmail: string;
+  createdAt: Timestamp | null;
+}
+
+export interface AdminConfig {
+  primaryAdminEmail: string;
+  updatedByUid: string;
+  updatedByEmail: string;
+  updatedAt: Timestamp | null;
+}

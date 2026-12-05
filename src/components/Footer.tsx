@@ -1,3 +1,5 @@
+import { ACADEMY_IMAGES } from '../data/catalog';
+
 interface FooterProps {
   onNavigateHome: (hash?: string) => void;
   onOpenEnroll: () => void;
@@ -16,8 +18,16 @@ export function Footer({
       <div className="mx-auto max-w-6xl px-6 py-10 lg:px-8">
         <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
           <div>
-            <p className="font-[family-name:var(--font-display)] text-base font-bold tracking-tight text-slate-900">
-              Byte<span className="text-sky-600">Bridge</span> Academy
+            <p className="inline-flex items-center gap-2 font-[family-name:var(--font-display)] text-base font-bold tracking-tight text-slate-900">
+              <img
+                src={ACADEMY_IMAGES.logo}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="h-7 w-7 object-contain mix-blend-multiply shrink-0"
+              />
+              <span>
+                Byte<span className="text-sky-600">Bridge</span> Academy
+              </span>
             </p>
             <p className="text-xs text-slate-500 mt-1">
               Mon – Sat · 7:00 AM to 8:30 PM IST · softwaretrainings11@gmail.com

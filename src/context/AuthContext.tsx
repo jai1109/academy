@@ -43,6 +43,7 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
   updateProfileDetails: (displayName: string, phone: string) => Promise<void>;
   ensureUserProfileDoc: (targetUser?: User, details?: PendingProfileDetails) => Promise<void>;
+  refreshAdminStatus: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -204,9 +205,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const checkAdminStatus = useCallback(async (activeUser: User): Promise<boolean> => {
     if (!activeUser.emailVerified) return false;
-    if (activeUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
-      return true;
+    const lowerEmail = activeUser.email?.trim().toLowerCase() ?? '';
+    if (!lowerEmail) return false;
+
+    // 1. Check /settings/admin_config (primary admin, or non-existent => bootstrapped admin)
+    try {
+      const cfgSnap = await getDoc(doc(db, 'settings', 'admin_config'));
+      if (cfgSnap.exists()) {
+        const primary = String(cfgSnap.data()?.primaryAdminEmail ?? '').toLowerCase();
+        if (primary === lowerEmail) return true;
+      } else if (lowerEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+        return true;
+      }
+    } catch {
+      // Permission denied means user is not current primary admin or delegated admin via config
     }
+
+    // 2. Check /admin_emails/{lowerEmail} (delegated co-administrators)
+    try {
+      const emailSnap = await getDoc(doc(db, 'admin_emails', lowerEmail));
+      if (emailSnap.exists()) return true;
+    } catch {
+      // Ignore permission denied
+    }
+
+    // 3. Check /admins/{uid} (read-only allowlist)
     try {
       const adminSnap = await getDoc(doc(db, 'admins', activeUser.uid));
       return adminSnap.exists();
@@ -214,6 +237,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
   }, []);
+
+  const refreshAdminStatus = useCallback(async (): Promise<boolean> => {
+    const activeUser = auth.currentUser;
+    if (!activeUser) {
+      setIsAdmin(false);
+      return false;
+    }
+    const flag = await checkAdminStatus(activeUser);
+    setIsAdmin(flag);
+    return flag;
+  }, [checkAdminStatus]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
@@ -378,6 +412,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signOut,
         updateProfileDetails,
         ensureUserProfileDoc,
+        refreshAdminStatus,
       }}
     >
       {children}

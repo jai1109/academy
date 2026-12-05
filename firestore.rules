@@ -28,9 +28,26 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailId(emailId) {
+      return emailId is string
+        && emailId.size() >= 5
+        && emailId.size() <= 160
+        && emailId.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isPrimaryAdmin() {
+      let cfgPath = /databases/$(database)/documents/settings/admin_config;
+      return request.auth.token.email is string && (
+        (exists(cfgPath) && get(cfgPath).data.primaryAdminEmail == request.auth.token.email.lower()) ||
+        (!exists(cfgPath) && request.auth.token.email.lower() == 'jaibroreddy@gmail.com')
+      );
+    }
+
     function isAdmin() {
       return isVerified() && (
-        (request.auth.token.email is string && request.auth.token.email.lower() == 'jaibroreddy@gmail.com') ||
+        isPrimaryAdmin() ||
+        (request.auth.token.email is string &&
+          exists(/databases/$(database)/documents/admin_emails/$(request.auth.token.email.lower()))) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -228,6 +245,74 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
       allow list: if false;
       allow create, update, delete: if false;
+    }
+
+    // Validation Blueprint: AdminEmailRecord
+    function isValidAdminEmail(data, pathEmailId) {
+      return data.keys().hasAll(['email', 'label', 'addedByUid', 'addedByEmail', 'createdAt'])
+        && data.keys().hasOnly(['email', 'label', 'addedByUid', 'addedByEmail', 'createdAt'])
+        && isValidEmailId(data.email)
+        && data.email == pathEmailId
+        && data.label is string
+        && data.label.size() <= 80
+        && data.addedByUid is string
+        && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128
+        && data.addedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.addedByEmail is string
+        && data.addedByEmail.size() >= 5 && data.addedByEmail.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: AdminConfig
+    function isValidAdminConfig(data) {
+      return data.keys().hasAll(['primaryAdminEmail', 'updatedByUid', 'updatedByEmail', 'updatedAt'])
+        && data.keys().hasOnly(['primaryAdminEmail', 'updatedByUid', 'updatedByEmail', 'updatedAt'])
+        && isValidEmailId(data.primaryAdminEmail)
+        && data.updatedByUid is string
+        && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.updatedByEmail is string
+        && data.updatedByEmail.size() >= 5 && data.updatedByEmail.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    // /admin_emails/{emailId} — Co-administrators added/removed inside the Admin Console
+    match /admin_emails/{emailId} {
+      allow get: if isVerified() && isValidEmailId(emailId) && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == emailId) ||
+        isAdmin()
+      );
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidEmailId(emailId)
+        && isValidAdminEmail(incoming(), emailId)
+        && incoming().addedByUid == request.auth.uid
+        && request.auth.token.email is string
+        && incoming().addedByEmail == request.auth.token.email.lower()
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidEmailId(emailId);
+    }
+
+    // /settings/admin_config — Primary administrator email for transferring console control
+    match /settings/admin_config {
+      allow get: if isVerified() && (
+        isAdmin() ||
+        (resource != null && request.auth.token.email is string && existing().primaryAdminEmail == request.auth.token.email.lower())
+      );
+      allow list: if false;
+
+      allow create, update: if isAdmin()
+        && isValidAdminConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && request.auth.token.email is string
+        && incoming().updatedByEmail == request.auth.token.email.lower()
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
     }
 
     // /enrollments/{enrollmentId} — Software training & Class 1–10 tuition applications

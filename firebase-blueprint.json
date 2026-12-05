@@ -430,6 +430,81 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AdminEmailRecord": {
+      "title": "AdminEmailRecord",
+      "description": "Delegated administrator Gmail/email allowlist document managed inside the Admin Console.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Lowercase verified email address granted administrator access."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional person name or role label."
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the administrator who granted access."
+        },
+        "addedByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Email of the administrator who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when access was granted."
+        }
+      },
+      "required": ["email", "label", "addedByUid", "addedByEmail", "createdAt"]
+    },
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "Singleton configuration identifying the active primary administrator email after ownership transfer.",
+      "type": "object",
+      "properties": {
+        "primaryAdminEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Lowercase email address of the current primary administrator."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the administrator who updated primary ownership."
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Email of the administrator who updated primary ownership."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last primary admin transfer."
+        }
+      },
+      "required": ["primaryAdminEmail", "updatedByUid", "updatedByEmail", "updatedAt"]
     }
   },
   "firestore": {
@@ -440,6 +515,14 @@
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Read-only admin role allowlist documents."
+    },
+    "/admin_emails/{emailId}": {
+      "schema": { "$ref": "#/entities/AdminEmailRecord" },
+      "description": "Additional administrator email addresses managed by existing administrators."
+    },
+    "/settings/admin_config": {
+      "schema": { "$ref": "#/entities/AdminConfig" },
+      "description": "Primary administrator email configuration for transferring admin control."
     },
     "/enrollments/{enrollmentId}": {
       "schema": { "$ref": "#/entities/Enrollment" },

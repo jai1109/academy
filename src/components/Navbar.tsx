@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { ACADEMY_IMAGES } from '../data/catalog';
 
 export type ActivePage = 'home' | 'student_portal' | 'admin_portal';
 
@@ -39,7 +40,7 @@ export function Navbar({
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-6 lg:px-8">
-        {/* Zone 1: Single text element wordmark */}
+        {/* Zone 1: Brand logo & wordmark */}
         <a
           href="#top"
           onClick={(e) => {
@@ -47,9 +48,17 @@ export function Navbar({
             setMobileOpen(false);
             onNavigateHome('#top');
           }}
-          className="font-[family-name:var(--font-display)] text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-sm"
+          className="inline-flex items-center gap-2.5 font-[family-name:var(--font-display)] text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-sm"
         >
-          Byte<span className="text-sky-600">Bridge</span> Academy
+          <img
+            src={ACADEMY_IMAGES.logo}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="h-9 w-9 object-contain mix-blend-multiply shrink-0"
+          />
+          <span>
+            Byte<span className="text-sky-600">Bridge</span> Academy
+          </span>
         </a>
 
         {/* Zone 2: Clean single-line nav links */}

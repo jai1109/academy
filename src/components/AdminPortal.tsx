@@ -15,6 +15,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   ClipboardList,
+  KeyRound,
   LogOut,
   Pencil,
   Plus,
@@ -28,6 +29,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, logFirestoreError, OperationType } from '../firebase';
 import { BATCH_SLOTS, LEARNING_MODES } from '../data/catalog';
+import { AdminAccessPanel } from './AdminAccessPanel';
 import type {
   Assessment,
   AssessmentActivityType,
@@ -47,7 +49,7 @@ interface AdminPortalProps {
   onNotify: (message: string) => void;
 }
 
-type AdminTab = 'admissions' | 'demos' | 'assessments' | 'students';
+type AdminTab = 'admissions' | 'demos' | 'assessments' | 'students' | 'access';
 
 const ACTIVITY_TYPES: AssessmentActivityType[] = [
   'Quiz',
@@ -691,6 +693,20 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
           >
             <Users className="w-4 h-4" />
             Accounts
+          </button>
+          <button
+            role="tab"
+            type="button"
+            aria-selected={activeTab === 'access'}
+            onClick={() => setActiveTab('access')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              activeTab === 'access'
+                ? 'bg-indigo-600 text-white font-semibold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <KeyRound className="w-4 h-4" />
+            Admin Access
           </button>
         </div>
 
@@ -1351,6 +1367,13 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
               </table>
             )}
           </section>
+        )}
+        {/* TAB 5: Admin Access */}
+        {activeTab === 'access' && (
+          <AdminAccessPanel
+            onNotify={onNotify}
+            onAccessTransferredOut={onBackHome}
+          />
         )}
       </div>
 
