@@ -1,0 +1,320 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'jaibroreddy@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Allowed subjects & software focus modules (strict allowlist)
+    function allowedSubjects() {
+      return [
+        'Mathematics',
+        'Science',
+        'English',
+        'Social Studies',
+        'Computer Basics',
+        'Olympiad Prep',
+        'Core Programming Track',
+        'Projects & Code Review',
+        'DSA & Problem Solving'
+      ];
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data, pathUserId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'phone', 'role', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'phone', 'role', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == pathUserId
+        && data.displayName is string
+        && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && data.email is string
+        && data.email.size() >= 5 && data.email.size() <= 160
+        && data.phone is string
+        && data.phone.size() <= 24
+        && data.phone.matches('^$|^[0-9+\\-\\s()]{7,24}$')
+        && data.role is string
+        && data.role == 'student'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Enrollment
+    function isValidEnrollment(data) {
+      return data.keys().hasAll([
+          'userId', 'trackType', 'programId', 'programTitle',
+          'studentName', 'guardianName', 'contactEmail', 'contactPhone',
+          'gradeLevel', 'board', 'subjects', 'preferredBatch',
+          'learningMode', 'monthlyFee', 'notes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'trackType', 'programId', 'programTitle',
+          'studentName', 'guardianName', 'contactEmail', 'contactPhone',
+          'gradeLevel', 'board', 'subjects', 'preferredBatch',
+          'learningMode', 'monthlyFee', 'notes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string
+        && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.trackType is string
+        && data.trackType in ['software_training', 'school_tuition']
+        && data.programId is string
+        && data.programId.size() >= 2 && data.programId.size() <= 64
+        && data.programId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.programTitle is string
+        && data.programTitle.size() >= 2 && data.programTitle.size() <= 120
+        && data.studentName is string
+        && data.studentName.size() >= 2 && data.studentName.size() <= 80
+        && data.guardianName is string
+        && data.guardianName.size() <= 80
+        && data.contactEmail is string
+        && data.contactEmail.size() >= 5 && data.contactEmail.size() <= 160
+        && data.contactPhone is string
+        && data.contactPhone.size() >= 7 && data.contactPhone.size() <= 24
+        && data.contactPhone.matches('^[0-9+\\-\\s()]{7,24}$')
+        && data.gradeLevel is string
+        && data.gradeLevel.size() >= 2 && data.gradeLevel.size() <= 32
+        && data.board is string
+        && data.board in ['CBSE', 'ICSE', 'State Board', 'Not Applicable']
+        && data.subjects is list
+        && data.subjects.size() >= 1 && data.subjects.size() <= 6
+        && data.subjects[0] is string
+        && data.subjects.hasOnly(allowedSubjects())
+        && data.preferredBatch is string
+        && data.preferredBatch in [
+          'Morning (7:00–9:00 AM)',
+          'After-School (3:30–5:30 PM)',
+          'Evening (6:00–8:00 PM)',
+          'Weekend (Sat–Sun)'
+        ]
+        && data.learningMode is string
+        && data.learningMode in ['Live Online', 'In-Center Classroom', 'Hybrid']
+        && (data.monthlyFee is int || data.monthlyFee is float)
+        && data.monthlyFee >= 0 && data.monthlyFee <= 100000
+        && data.notes is string
+        && data.notes.size() <= 400
+        && data.status is string
+        && data.status in ['pending', 'approved', 'waitlisted', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Assessment
+    function isValidAssessment(data) {
+      return data.keys().hasAll([
+          'studentUserId', 'enrollmentId', 'studentName', 'programTitle',
+          'trackType', 'title', 'activityType', 'dueDate',
+          'score', 'maxScore', 'status', 'remarks', 'studentNote',
+          'assignedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentUserId', 'enrollmentId', 'studentName', 'programTitle',
+          'trackType', 'title', 'activityType', 'dueDate',
+          'score', 'maxScore', 'status', 'remarks', 'studentNote',
+          'assignedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.studentUserId is string
+        && data.studentUserId.size() >= 1 && data.studentUserId.size() <= 128
+        && data.studentUserId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.enrollmentId is string
+        && data.enrollmentId.size() >= 1 && data.enrollmentId.size() <= 128
+        && data.enrollmentId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.studentName is string
+        && data.studentName.size() >= 2 && data.studentName.size() <= 80
+        && data.programTitle is string
+        && data.programTitle.size() >= 2 && data.programTitle.size() <= 120
+        && data.trackType is string
+        && data.trackType in ['software_training', 'school_tuition']
+        && data.title is string
+        && data.title.size() >= 2 && data.title.size() <= 120
+        && data.activityType is string
+        && data.activityType in ['Quiz', 'Assignment', 'Project Review', 'Mock Exam', 'Lab Activity']
+        && data.dueDate is string
+        && data.dueDate.size() == 10
+        && data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (data.score is int || data.score is float)
+        && data.score >= 0 && data.score <= 1000
+        && (data.maxScore is int || data.maxScore is float)
+        && data.maxScore >= 1 && data.maxScore <= 1000
+        && data.score <= data.maxScore
+        && data.status is string
+        && data.status in ['assigned', 'in_progress', 'submitted', 'graded']
+        && data.remarks is string
+        && data.remarks.size() <= 500
+        && data.studentNote is string
+        && data.studentNote.size() <= 400
+        && data.assignedBy is string
+        && data.assignedBy.size() >= 1 && data.assignedBy.size() <= 128
+        && data.assignedBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // /users/{userId} — Strict PII isolation
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    // /admins/{userId} — Read-only allowlist (managed out-of-band)
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // /enrollments/{enrollmentId} — Software training & Class 1–10 tuition applications
+    match /enrollments/{enrollmentId} {
+      allow get: if isSignedIn() && isValidId(enrollmentId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(enrollmentId)
+        && isValidEnrollment(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerified()
+        && isValidId(enrollmentId)
+        && isValidEnrollment(incoming())
+        && incoming().userId == existing().userId
+        && incoming().trackType == existing().trackType
+        && incoming().programId == existing().programId
+        && incoming().programTitle == existing().programTitle
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin admissions review & management (can override terminal states)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'preferredBatch', 'learningMode', 'notes', 'monthlyFee', 'updatedAt'
+          ])) ||
+          // Tier 2a: Student updates details while pending
+          (existing().userId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().monthlyFee == existing().monthlyFee
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'studentName', 'guardianName', 'contactPhone', 'preferredBatch', 'learningMode', 'notes', 'updatedAt'
+            ])) ||
+          // Tier 2b: Student cancels a pending enrollment (terminal state for student)
+          (existing().userId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'cancelled'
+            && incoming().monthlyFee == existing().monthlyFee
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(enrollmentId);
+    }
+
+    // /assessments/{assessmentId} — Admin-managed student assessment activities & grades
+    match /assessments/{assessmentId} {
+      allow get: if isSignedIn() && isValidId(assessmentId) && (existing().studentUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().studentUserId == request.auth.uid || isAdmin());
+
+      allow create: if isAdmin()
+        && isValidId(assessmentId)
+        && isValidAssessment(incoming())
+        && incoming().assignedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/enrollments/$(incoming().enrollmentId));
+
+      allow update: if isVerified()
+        && isValidId(assessmentId)
+        && isValidAssessment(incoming())
+        && incoming().studentUserId == existing().studentUserId
+        && incoming().enrollmentId == existing().enrollmentId
+        && incoming().assignedBy == existing().assignedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin creates/edits/grades assessments
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'activityType', 'dueDate', 'score', 'maxScore', 'status', 'remarks', 'updatedAt'
+          ])) ||
+          // Tier 2: Student can update progress/note only before graded (terminal state for student)
+          (existing().studentUserId == request.auth.uid
+            && existing().status in ['assigned', 'in_progress']
+            && incoming().status in ['in_progress', 'submitted']
+            && incoming().score == existing().score
+            && incoming().maxScore == existing().maxScore
+            && incoming().remarks == existing().remarks
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'studentNote', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isAdmin() && isValidId(assessmentId);
+    }
+  }
+}

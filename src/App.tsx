@@ -1,0 +1,300 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle2, X } from 'lucide-react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Navbar, type ActivePage } from './components/Navbar';
+import { HeroSection } from './components/HeroSection';
+import { SoftwareSection } from './components/SoftwareSection';
+import { TuitionSection } from './components/TuitionSection';
+import { MentorsSection } from './components/MentorsSection';
+import { Footer } from './components/Footer';
+import {
+  LoginModal,
+  type LoginCompletionPayload,
+  type LoginStep,
+} from './components/LoginModal';
+import { EnrollmentModal } from './components/EnrollmentModal';
+import { StudentPortal } from './components/StudentPortal';
+import { AdminPortal } from './components/AdminPortal';
+import type { Enrollment, EnrollmentPrefill, TrackType } from './types/academy';
+
+interface GuestSession {
+  name: string;
+  phone: string;
+  track: TrackType;
+}
+
+function AcademyShell() {
+  const { user, authReady, isAdmin } = useAuth();
+  const [activePage, setActivePage] = useState<ActivePage>('home');
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginStep, setLoginStep] = useState<LoginStep>('choose_track');
+  const [preferredTrack, setPreferredTrack] = useState<TrackType>('software_training');
+  const [loginMessage, setLoginMessage] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    'student_portal' | 'admin_portal' | 'enroll' | 'browse'
+  >('browse');
+  const [guestSession, setGuestSession] = useState<GuestSession | null>(null);
+  const promptedOnArrival = useRef(false);
+
+  const [enrollOpen, setEnrollOpen] = useState(false);
+  const [enrollPrefill, setEnrollPrefill] = useState<EnrollmentPrefill | null>(null);
+  const [editingEnrollment, setEditingEnrollment] = useState<Enrollment | null>(null);
+
+  const [toast, setToast] = useState<string | null>(null);
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  // Show the School Coaching vs Software Training prompt right when the website opens
+  useEffect(() => {
+    if (!authReady || promptedOnArrival.current) return;
+    promptedOnArrival.current = true;
+    if (!user) {
+      setLoginStep('choose_track');
+      setLoginMessage(null);
+      setPendingAction('browse');
+      setLoginOpen(true);
+    }
+  }, [authReady, user]);
+
+  // Protect admin_portal route if session changes to non-admin
+  useEffect(() => {
+    if (activePage === 'admin_portal' && authReady && (!user || !isAdmin)) {
+      setActivePage('home');
+    }
+  }, [activePage, authReady, user, isAdmin]);
+
+  const navigateHome = useCallback((hash?: string) => {
+    setActivePage('home');
+    if (!hash || hash === '#top') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      const target = document.querySelector(hash);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }, []);
+
+  const openLogin = useCallback(
+    (
+      message?: string,
+      afterLogin: 'student_portal' | 'admin_portal' | 'enroll' | 'browse' = 'student_portal',
+      step: LoginStep = 'student_login'
+    ) => {
+      setLoginStep(step);
+      setLoginMessage(message ?? null);
+      setPendingAction(afterLogin);
+      setLoginOpen(true);
+    },
+    []
+  );
+
+  const openStudentPortal = useCallback(() => {
+    if (!user) {
+      openLogin(
+        'Sign in with Google to view your saved enrollments and assessments.',
+        'student_portal',
+        'student_login'
+      );
+      return;
+    }
+    setActivePage('student_portal');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [user, openLogin]);
+
+  const openAdminPortal = useCallback(() => {
+    if (!user || !isAdmin) {
+      openLogin(undefined, 'admin_portal', 'admin_login');
+      return;
+    }
+    setActivePage('admin_portal');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [user, isAdmin, openLogin]);
+
+  const openEnrollModal = useCallback((prefill?: EnrollmentPrefill) => {
+    setEditingEnrollment(null);
+    setEnrollPrefill(prefill ?? null);
+    setEnrollOpen(true);
+  }, []);
+
+  const handleEditEnrollment = useCallback((enrollment: Enrollment) => {
+    setEnrollPrefill(null);
+    setEditingEnrollment(enrollment);
+    setEnrollOpen(true);
+  }, []);
+
+  const handleLoginSuccess = useCallback(
+    (payload: LoginCompletionPayload) => {
+      setLoginOpen(false);
+      setLoginMessage(null);
+      setPreferredTrack(payload.track);
+
+      if (payload.role === 'admin' && payload.authenticatedWithGoogle) {
+        setActivePage('admin_portal');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        notify('Signed in to Administrator Console.');
+        setPendingAction('browse');
+        return;
+      }
+
+      if (payload.name && payload.phone) {
+        setGuestSession({
+          name: payload.name,
+          phone: payload.phone,
+          track: payload.track,
+        });
+      }
+
+      if (payload.authenticatedWithGoogle) {
+        if (pendingAction === 'enroll') {
+          setEnrollOpen(true);
+        } else if (pendingAction === 'student_portal') {
+          setActivePage('student_portal');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          navigateHome(payload.track === 'school_tuition' ? '#tuitions' : '#programming');
+        }
+        notify('Signed in and connected to your Student Portal.');
+      } else {
+        const targetHash = payload.track === 'school_tuition' ? '#tuitions' : '#programming';
+        navigateHome(targetHash);
+        const first = payload.name.split(/\s+/)[0] || 'there';
+        const trackLabel =
+          payload.track === 'school_tuition'
+            ? 'School Coaching (Classes 1–10)'
+            : 'Software Training';
+        notify(`Welcome, ${first}! Showing ${trackLabel}.`);
+      }
+
+      setPendingAction('browse');
+    },
+    [pendingAction, navigateHome, notify]
+  );
+
+  const handleEnrollmentSubmitted = useCallback(
+    (message: string) => {
+      setEnrollOpen(false);
+      setEditingEnrollment(null);
+      setEnrollPrefill(null);
+      setActivePage('student_portal');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      notify(message);
+    },
+    [notify]
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+      <Navbar
+        activePage={activePage}
+        guestName={guestSession?.name ?? null}
+        onNavigateHome={navigateHome}
+        onOpenStudentPortal={openStudentPortal}
+        onOpenAdminPortal={openAdminPortal}
+        onOpenLogin={() => openLogin(undefined, 'student_portal', 'choose_track')}
+        onOpenEnroll={() => openEnrollModal()}
+      />
+
+      {activePage === 'admin_portal' && user && isAdmin ? (
+        <AdminPortal onBackHome={() => navigateHome('#top')} onNotify={notify} />
+      ) : activePage === 'student_portal' && user ? (
+        <StudentPortal
+          onBackHome={() => navigateHome('#top')}
+          onNewEnrollment={() => openEnrollModal()}
+          onEditEnrollment={handleEditEnrollment}
+          onNotify={notify}
+        />
+      ) : (
+        <main className="flex-1">
+          <HeroSection
+            onEnrollClick={() => openEnrollModal()}
+            onExploreProgramming={() => navigateHome('#programming')}
+          />
+          <SoftwareSection onSelectCourse={(prefill) => openEnrollModal(prefill)} />
+          <TuitionSection onSelectTuition={(prefill) => openEnrollModal(prefill)} />
+          <MentorsSection onEnrollClick={() => openEnrollModal()} />
+        </main>
+      )}
+
+      <Footer
+        onNavigateHome={navigateHome}
+        onOpenEnroll={() => openEnrollModal()}
+        onOpenLogin={() => openLogin(undefined, 'student_portal', 'student_login')}
+        onOpenAdminLogin={() => openLogin(undefined, 'admin_portal', 'admin_login')}
+      />
+
+      <LoginModal
+        open={loginOpen}
+        initialStep={loginStep}
+        initialTrack={preferredTrack}
+        initialName={guestSession?.name ?? ''}
+        initialPhone={guestSession?.phone ?? ''}
+        contextMessage={loginMessage}
+        onClose={() => {
+          setLoginOpen(false);
+          setPendingAction('browse');
+        }}
+        onSuccess={handleLoginSuccess}
+      />
+
+      <EnrollmentModal
+        open={enrollOpen}
+        prefill={enrollPrefill}
+        editingEnrollment={editingEnrollment}
+        guestContact={
+          guestSession ? { name: guestSession.name, phone: guestSession.phone } : null
+        }
+        onClose={() => {
+          setEnrollOpen(false);
+          setEditingEnrollment(null);
+        }}
+        onSubmitted={handleEnrollmentSubmitted}
+      />
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm text-slate-900 shadow-lg max-w-md"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span className="leading-snug">{toast}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast(null)}
+            className="text-slate-400 hover:text-slate-800 ml-1 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AuthProvider>
+        <AcademyShell />
+      </AuthProvider>
+    </ErrorBoundary>
+  );
+}
