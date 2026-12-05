@@ -314,6 +314,122 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DemoRequest": {
+      "title": "DemoRequest",
+      "description": "Demo class request submitted by a student after their enrollment has been approved by an administrator.",
+      "type": "object",
+      "properties": {
+        "studentUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Student Firebase Auth UID."
+        },
+        "enrollmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referenced approved enrollment document ID."
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Student full name."
+        },
+        "contactPhone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24,
+          "pattern": "^[0-9+\\-\\s()]{7,24}$",
+          "description": "Contact phone number for demo coordination."
+        },
+        "contactEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Student verified email address."
+        },
+        "programTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Associated approved course or tuition class title."
+        },
+        "trackType": {
+          "type": "string",
+          "enum": ["software_training", "school_tuition"],
+          "description": "Program track type."
+        },
+        "preferredDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Preferred demo class date in YYYY-MM-DD format."
+        },
+        "preferredTimeSlot": {
+          "type": "string",
+          "enum": [
+            "Morning (7:00–9:00 AM)",
+            "After-School (3:30–5:30 PM)",
+            "Evening (6:00–8:00 PM)",
+            "Weekend (Sat–Sun)"
+          ],
+          "description": "Preferred time slot for the demo session."
+        },
+        "learningMode": {
+          "type": "string",
+          "enum": ["Live Online", "In-Center Classroom", "Hybrid"],
+          "description": "Preferred demo delivery mode."
+        },
+        "topicNote": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional topics or questions the student wants covered in the demo."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["requested", "scheduled", "completed", "cancelled"],
+          "description": "Current demo request status."
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Instructor name, meeting link, or classroom note set by administrator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when demo class was requested."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "studentUserId",
+        "enrollmentId",
+        "studentName",
+        "contactPhone",
+        "contactEmail",
+        "programTitle",
+        "trackType",
+        "preferredDate",
+        "preferredTimeSlot",
+        "learningMode",
+        "topicNote",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -332,6 +448,10 @@
     "/assessments/{assessmentId}": {
       "schema": { "$ref": "#/entities/Assessment" },
       "description": "Student assessment activities and grades controlled by administrators."
+    },
+    "/demo_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/DemoRequest" },
+      "description": "Student demo class requests available after enrollment approval."
     }
   }
 }

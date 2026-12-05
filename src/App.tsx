@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -47,6 +47,11 @@ function AcademyShell() {
   const [editingEnrollment, setEditingEnrollment] = useState<Enrollment | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
+
+  const guestContact = useMemo(
+    () => (guestSession ? { name: guestSession.name, phone: guestSession.phone } : null),
+    [guestSession]
+  );
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -257,9 +262,7 @@ function AcademyShell() {
         open={enrollOpen}
         prefill={enrollPrefill}
         editingEnrollment={editingEnrollment}
-        guestContact={
-          guestSession ? { name: guestSession.name, phone: guestSession.phone } : null
-        }
+        guestContact={guestContact}
         onClose={() => {
           setEnrollOpen(false);
           setEditingEnrollment(null);

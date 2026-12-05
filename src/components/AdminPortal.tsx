@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Trash2,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -32,6 +33,8 @@ import type {
   AssessmentActivityType,
   AssessmentStatus,
   BatchSlot,
+  DemoRequest,
+  DemoRequestStatus,
   Enrollment,
   EnrollmentStatus,
   LearningMode,
@@ -44,7 +47,7 @@ interface AdminPortalProps {
   onNotify: (message: string) => void;
 }
 
-type AdminTab = 'admissions' | 'assessments' | 'students';
+type AdminTab = 'admissions' | 'demos' | 'assessments' | 'students';
 
 const ACTIVITY_TYPES: AssessmentActivityType[] = [
   'Quiz',
@@ -61,12 +64,12 @@ const ASSESSMENT_STATUSES: Array<{ value: AssessmentStatus; label: string }> = [
   { value: 'graded', label: 'Graded' },
 ];
 
-function sortByCreatedDesc<T extends { createdAt: { toMillis: () => number } | null }>(
+function sortByCreatedDesc<T extends { createdAt: { toMillis: () => number } | null | undefined }>(
   items: T[]
 ): T[] {
   return [...items].sort((a, b) => {
-    const aMs = a.createdAt ? a.createdAt.toMillis() : 0;
-    const bMs = b.createdAt ? b.createdAt.toMillis() : 0;
+    const aMs = typeof a.createdAt?.toMillis === 'function' ? a.createdAt.toMillis() : Date.now();
+    const bMs = typeof b.createdAt?.toMillis === 'function' ? b.createdAt.toMillis() : Date.now();
     return bMs - aMs;
   });
 }
@@ -109,6 +112,18 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
   const [assessRemarks, setAssessRemarks] = useState('');
   const [assessFormError, setAssessFormError] = useState<string | null>(null);
   const [savingAssessment, setSavingAssessment] = useState(false);
+
+  const [demoRequests, setDemoRequests] = useState<DemoRequest[]>([]);
+  const [loadingDemos, setLoadingDemos] = useState(true);
+  const [demoFilterStatus, setDemoFilterStatus] = useState<'all' | DemoRequestStatus>('all');
+  const [demoSearch, setDemoSearch] = useState('');
+  const [confirmDeleteDemoId, setConfirmDeleteDemoId] = useState<string | null>(null);
+  const [editingDemoRow, setEditingDemoRow] = useState<DemoRequest | null>(null);
+  const [demoDateDraft, setDemoDateDraft] = useState('');
+  const [demoSlotDraft, setDemoSlotDraft] = useState<BatchSlot>('Evening (6:00–8:00 PM)');
+  const [demoModeDraft, setDemoModeDraft] = useState<LearningMode>('Live Online');
+  const [demoStatusDraft, setDemoStatusDraft] = useState<DemoRequestStatus>('scheduled');
+  const [demoAdminNoteDraft, setDemoAdminNoteDraft] = useState('');
 
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -157,6 +172,29 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
         logFirestoreError(err, OperationType.LIST, 'assessments');
         setBannerError('Unable to load student assessments.');
         setLoadingAssessments(false);
+      }
+    );
+    return unsubscribe;
+  }, [authReady, uid, isAdmin]);
+
+  useEffect(() => {
+    if (!authReady || !uid || !isAdmin) return;
+    setLoadingDemos(true);
+    const q = query(collection(db, 'demo_requests'), limit(150));
+    const unsubscribe = onSnapshot(
+      q,
+      (snap) => {
+        const rows: DemoRequest[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<DemoRequest, 'id'>),
+        }));
+        setDemoRequests(sortByCreatedDesc(rows));
+        setLoadingDemos(false);
+      },
+      (err) => {
+        logFirestoreError(err, OperationType.LIST, 'demo_requests');
+        setBannerError('Unable to load demo class requests.');
+        setLoadingDemos(false);
       }
     );
     return unsubscribe;
@@ -361,6 +399,75 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
     }
   };
 
+  const openScheduleDemoModal = (demo: DemoRequest) => {
+    setEditingDemoRow(demo);
+    setDemoDateDraft(demo.preferredDate);
+    setDemoSlotDraft(demo.preferredTimeSlot);
+    setDemoModeDraft(demo.learningMode);
+    setDemoStatusDraft(demo.status === 'requested' ? 'scheduled' : demo.status);
+    setDemoAdminNoteDraft(demo.adminNote);
+  };
+
+  const handleSaveDemoSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDemoRow) return;
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(demoDateDraft)) {
+      setBannerError('Please enter a valid demo date.');
+      return;
+    }
+    setBusyId(editingDemoRow.id);
+    setBannerError(null);
+    try {
+      await updateDoc(doc(db, 'demo_requests', editingDemoRow.id), {
+        preferredDate: demoDateDraft,
+        preferredTimeSlot: demoSlotDraft,
+        learningMode: demoModeDraft,
+        status: demoStatusDraft,
+        adminNote: demoAdminNoteDraft.trim().slice(0, 400),
+        updatedAt: serverTimestamp(),
+      });
+      setEditingDemoRow(null);
+      onNotify(`Demo class updated for ${editingDemoRow.studentName}.`);
+    } catch (err) {
+      logFirestoreError(err, OperationType.UPDATE, `demo_requests/${editingDemoRow.id}`);
+      setBannerError('Could not update demo class request.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const updateDemoStatusQuick = async (id: string, status: DemoRequestStatus) => {
+    setBusyId(id);
+    setBannerError(null);
+    try {
+      await updateDoc(doc(db, 'demo_requests', id), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+      onNotify(`Demo class marked as ${status}.`);
+    } catch (err) {
+      logFirestoreError(err, OperationType.UPDATE, `demo_requests/${id}`);
+      setBannerError('Could not update demo class status.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteDemo = async (id: string) => {
+    setBusyId(id);
+    setBannerError(null);
+    try {
+      await deleteDoc(doc(db, 'demo_requests', id));
+      setConfirmDeleteDemoId(null);
+      onNotify('Demo request deleted.');
+    } catch (err) {
+      logFirestoreError(err, OperationType.DELETE, `demo_requests/${id}`);
+      setBannerError('Unable to delete demo request.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const enrollmentCounts = useMemo(() => {
     return enrollments.reduce(
       (acc, r) => {
@@ -411,6 +518,31 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
       );
     });
   }, [assessments, assessFilterStatus, assessSearch]);
+
+  const demoCounts = useMemo(() => {
+    return demoRequests.reduce(
+      (acc, d) => {
+        acc.total += 1;
+        acc[d.status] += 1;
+        return acc;
+      },
+      { total: 0, requested: 0, scheduled: 0, completed: 0, cancelled: 0 }
+    );
+  }, [demoRequests]);
+
+  const filteredDemos = useMemo(() => {
+    const term = demoSearch.trim().toLowerCase();
+    return demoRequests.filter((row) => {
+      if (demoFilterStatus !== 'all' && row.status !== demoFilterStatus) return false;
+      if (!term) return true;
+      return (
+        row.studentName.toLowerCase().includes(term) ||
+        row.programTitle.toLowerCase().includes(term) ||
+        row.contactPhone.toLowerCase().includes(term) ||
+        row.contactEmail.toLowerCase().includes(term)
+      );
+    });
+  }, [demoRequests, demoFilterStatus, demoSearch]);
 
   if (!user || !isAdmin) {
     return (
@@ -517,6 +649,20 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
           >
             <CheckCircle2 className="w-4 h-4" />
             Admissions ({enrollments.length})
+          </button>
+          <button
+            role="tab"
+            type="button"
+            aria-selected={activeTab === 'demos'}
+            onClick={() => setActiveTab('demos')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              activeTab === 'demos'
+                ? 'bg-emerald-600 text-white font-semibold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Video className="w-4 h-4" />
+            Demo Classes ({demoRequests.length})
           </button>
           <button
             role="tab"
@@ -791,7 +937,184 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
           </section>
         )}
 
-        {/* TAB 2: Assessments */}
+        {/* TAB 2: Demo Classes */}
+        {activeTab === 'demos' && (
+          <section className="space-y-5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-xs text-slate-500">Total Requests</p>
+                <p className="font-[family-name:var(--font-mono)] text-2xl font-bold text-slate-900 mt-0.5 tabular-nums">
+                  {demoCounts.total}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-xs text-slate-500">New Requests</p>
+                <p className="font-[family-name:var(--font-mono)] text-2xl font-bold text-amber-600 mt-0.5 tabular-nums">
+                  {demoCounts.requested}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-xs text-slate-500">Scheduled</p>
+                <p className="font-[family-name:var(--font-mono)] text-2xl font-bold text-emerald-600 mt-0.5 tabular-nums">
+                  {demoCounts.scheduled}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-xs text-slate-500">Completed</p>
+                <p className="font-[family-name:var(--font-mono)] text-2xl font-bold text-sky-600 mt-0.5 tabular-nums">
+                  {demoCounts.completed}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+              <div className="relative flex-1 max-w-sm">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={demoSearch}
+                  onChange={(e) => setDemoSearch(e.target.value)}
+                  placeholder="Search student, program, phone…"
+                  aria-label="Search demo requests"
+                  className="w-full rounded-lg border border-slate-300 bg-white pl-10 pr-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none"
+                />
+              </div>
+
+              <select
+                aria-label="Filter demo requests by status"
+                value={demoFilterStatus}
+                onChange={(e) =>
+                  setDemoFilterStatus(e.target.value as 'all' | DemoRequestStatus)
+                }
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-emerald-600 focus:outline-none"
+              >
+                <option value="all">All Statuses</option>
+                <option value="requested">Requested</option>
+                <option value="scheduled">Scheduled</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+              {loadingDemos ? (
+                <div className="p-10 text-center text-sm text-slate-500">
+                  Loading demo class requests…
+                </div>
+              ) : filteredDemos.length === 0 ? (
+                <div className="p-10 text-center text-sm text-slate-500">
+                  No demo class requests found. Students can request a demo once their enrollment is
+                  approved.
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-4">Student &amp; Contact</th>
+                      <th className="py-3 px-4">Program &amp; Notes</th>
+                      <th className="py-3 px-4">Preferred Slot</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredDemos.map((demo) => (
+                      <tr key={demo.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3.5 px-4 align-top">
+                          <p className="font-medium text-slate-900">{demo.studentName}</p>
+                          <p className="text-xs text-slate-700 mt-0.5 font-[family-name:var(--font-mono)]">
+                            {demo.contactPhone}
+                          </p>
+                          <p className="text-xs text-slate-400">{demo.contactEmail}</p>
+                        </td>
+                        <td className="py-3.5 px-4 align-top max-w-xs">
+                          <p className="font-medium text-slate-900">{demo.programTitle}</p>
+                          <p className="text-xs text-slate-500 mt-0.5">{demo.learningMode}</p>
+                          {demo.topicNote && (
+                            <p className="text-xs text-sky-700 mt-1 line-clamp-2">
+                              Student: {demo.topicNote}
+                            </p>
+                          )}
+                          {demo.adminNote && (
+                            <p className="text-xs text-emerald-700 mt-1 line-clamp-2">
+                              Reply: {demo.adminNote}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                          <p className="font-[family-name:var(--font-mono)] text-xs font-medium text-slate-900">
+                            {demo.preferredDate}
+                          </p>
+                          <p className="text-xs text-slate-500 mt-0.5">{demo.preferredTimeSlot}</p>
+                        </td>
+                        <td className="py-3.5 px-4 align-top">
+                          <select
+                            aria-label={`Demo status for ${demo.studentName}`}
+                            disabled={busyId === demo.id}
+                            value={demo.status}
+                            onChange={(e) =>
+                              void updateDemoStatusQuick(
+                                demo.id,
+                                e.target.value as DemoRequestStatus
+                              )
+                            }
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-emerald-600 focus:outline-none"
+                          >
+                            <option value="requested">Requested</option>
+                            <option value="scheduled">Scheduled</option>
+                            <option value="completed">Completed</option>
+                            <option value="cancelled">Cancelled</option>
+                          </select>
+                        </td>
+                        <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
+                          {confirmDeleteDemoId === demo.id ? (
+                            <div className="inline-flex items-center gap-2 text-xs">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteDemoId(null)}
+                                className="text-slate-500 hover:text-slate-900"
+                              >
+                                Keep
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === demo.id}
+                                onClick={() => void handleDeleteDemo(demo.id)}
+                                className="text-rose-600 font-semibold hover:text-rose-800"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openScheduleDemoModal(demo)}
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-emerald-700 hover:border-emerald-400 hover:bg-emerald-50 transition-colors"
+                              >
+                                Schedule / Reply
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete demo request for ${demo.studentName}`}
+                                onClick={() => setConfirmDeleteDemoId(demo.id)}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 3: Assessments */}
         {activeTab === 'assessments' && (
           <section className="space-y-5">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
@@ -1300,6 +1623,149 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
                   : editingAssessment
                     ? 'Save Grade'
                     : 'Assign Activity'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Modal: Schedule / Reply to Demo Class */}
+      {editingDemoRow && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingDemoRow(null);
+          }}
+        >
+          <form
+            onSubmit={handleSaveDemoSchedule}
+            className="my-auto w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Schedule Demo · {editingDemoRow.studentName}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">{editingDemoRow.programTitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingDemoRow(null)}
+                className="text-slate-400 hover:text-slate-900"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {editingDemoRow.topicNote && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+                <span className="font-medium text-slate-800">Student topic note: </span>
+                {editingDemoRow.topicNote}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label htmlFor="admin-demo-date" className="block text-xs font-medium text-slate-700">
+                  Confirmed Date *
+                </label>
+                <input
+                  id="admin-demo-date"
+                  type="date"
+                  required
+                  value={demoDateDraft}
+                  onChange={(e) => setDemoDateDraft(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 font-[family-name:var(--font-mono)] focus:border-emerald-600 focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="admin-demo-status" className="block text-xs font-medium text-slate-700">
+                  Status
+                </label>
+                <select
+                  id="admin-demo-status"
+                  value={demoStatusDraft}
+                  onChange={(e) => setDemoStatusDraft(e.target.value as DemoRequestStatus)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                >
+                  <option value="requested">Requested</option>
+                  <option value="scheduled">Scheduled</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label htmlFor="admin-demo-slot" className="block text-xs font-medium text-slate-700">
+                  Time Slot
+                </label>
+                <select
+                  id="admin-demo-slot"
+                  value={demoSlotDraft}
+                  onChange={(e) => setDemoSlotDraft(e.target.value as BatchSlot)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                >
+                  {BATCH_SLOTS.map((slot) => (
+                    <option key={slot} value={slot}>
+                      {slot}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="admin-demo-mode" className="block text-xs font-medium text-slate-700">
+                  Mode
+                </label>
+                <select
+                  id="admin-demo-mode"
+                  value={demoModeDraft}
+                  onChange={(e) => setDemoModeDraft(e.target.value as LearningMode)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                >
+                  {LEARNING_MODES.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor="admin-demo-note" className="font-medium text-slate-700">
+                  Mentor / Meeting Link / Room Info
+                </label>
+                <span className="text-slate-400 tabular-nums">{demoAdminNoteDraft.length}/400</span>
+              </div>
+              <textarea
+                id="admin-demo-note"
+                rows={3}
+                maxLength={400}
+                value={demoAdminNoteDraft}
+                onChange={(e) => setDemoAdminNoteDraft(e.target.value)}
+                placeholder="e.g. Mentor: Raghavendra Nair · Meet link or classroom details…"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none resize-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                onClick={() => setEditingDemoRow(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === editingDemoRow.id}
+                className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {busyId === editingDemoRow.id ? 'Saving…' : 'Save Demo Update'}
               </button>
             </div>
           </form>

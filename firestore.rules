@@ -316,5 +316,113 @@ service cloud.firestore {
 
       allow delete: if isAdmin() && isValidId(assessmentId);
     }
+
+    // Validation Blueprint: DemoRequest
+    function isValidDemoRequest(data) {
+      return data.keys().hasAll([
+          'studentUserId', 'enrollmentId', 'studentName', 'contactPhone',
+          'contactEmail', 'programTitle', 'trackType', 'preferredDate',
+          'preferredTimeSlot', 'learningMode', 'topicNote', 'status',
+          'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentUserId', 'enrollmentId', 'studentName', 'contactPhone',
+          'contactEmail', 'programTitle', 'trackType', 'preferredDate',
+          'preferredTimeSlot', 'learningMode', 'topicNote', 'status',
+          'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.studentUserId is string
+        && data.studentUserId.size() >= 1 && data.studentUserId.size() <= 128
+        && data.studentUserId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.enrollmentId is string
+        && data.enrollmentId.size() >= 1 && data.enrollmentId.size() <= 128
+        && data.enrollmentId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.studentName is string
+        && data.studentName.size() >= 2 && data.studentName.size() <= 80
+        && data.contactPhone is string
+        && data.contactPhone.size() >= 7 && data.contactPhone.size() <= 24
+        && data.contactPhone.matches('^[0-9+\\-\\s()]{7,24}$')
+        && data.contactEmail is string
+        && data.contactEmail.size() >= 5 && data.contactEmail.size() <= 160
+        && data.programTitle is string
+        && data.programTitle.size() >= 2 && data.programTitle.size() <= 120
+        && data.trackType is string
+        && data.trackType in ['software_training', 'school_tuition']
+        && data.preferredDate is string
+        && data.preferredDate.size() == 10
+        && data.preferredDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.preferredTimeSlot is string
+        && data.preferredTimeSlot in [
+          'Morning (7:00–9:00 AM)',
+          'After-School (3:30–5:30 PM)',
+          'Evening (6:00–8:00 PM)',
+          'Weekend (Sat–Sun)'
+        ]
+        && data.learningMode is string
+        && data.learningMode in ['Live Online', 'In-Center Classroom', 'Hybrid']
+        && data.topicNote is string
+        && data.topicNote.size() <= 400
+        && data.status is string
+        && data.status in ['requested', 'scheduled', 'completed', 'cancelled']
+        && data.adminNote is string
+        && data.adminNote.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasApprovedEnrollment(enrollmentId, uid) {
+      let enrPath = /databases/$(database)/documents/enrollments/$(enrollmentId);
+      return exists(enrPath)
+        && get(enrPath).data.userId == uid
+        && get(enrPath).data.status == 'approved';
+    }
+
+    // /demo_requests/{requestId} — Student demo class requests unlocked after enrollment approval
+    match /demo_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().studentUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().studentUserId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(requestId)
+        && isValidDemoRequest(incoming())
+        && incoming().studentUserId == request.auth.uid
+        && incoming().status == 'requested'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasApprovedEnrollment(incoming().enrollmentId, request.auth.uid);
+
+      allow update: if isVerified()
+        && isValidId(requestId)
+        && isValidDemoRequest(incoming())
+        && incoming().studentUserId == existing().studentUserId
+        && incoming().enrollmentId == existing().enrollmentId
+        && incoming().programTitle == existing().programTitle
+        && incoming().trackType == existing().trackType
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin schedules, updates, completes, or cancels demo requests
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'preferredDate', 'preferredTimeSlot', 'learningMode', 'adminNote', 'updatedAt'
+          ])) ||
+          // Tier 2a: Student edits preferred details while still requested
+          (existing().studentUserId == request.auth.uid
+            && existing().status == 'requested'
+            && incoming().status == 'requested'
+            && incoming().adminNote == existing().adminNote
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'preferredDate', 'preferredTimeSlot', 'learningMode', 'topicNote', 'updatedAt'
+            ])) ||
+          // Tier 2b: Student cancels a requested demo class (terminal state for student)
+          (existing().studentUserId == request.auth.uid
+            && existing().status == 'requested'
+            && incoming().status == 'cancelled'
+            && incoming().adminNote == existing().adminNote
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
   }
 }

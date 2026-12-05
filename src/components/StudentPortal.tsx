@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  addDoc,
   collection,
   doc,
   limit,
@@ -12,6 +13,7 @@ import {
 import {
   AlertCircle,
   ArrowLeft,
+  Calendar,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -19,12 +21,22 @@ import {
   Pencil,
   Plus,
   Send,
+  Video,
   X,
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { db, logFirestoreError, OperationType } from '../firebase';
-import type { Assessment, Enrollment, EnrollmentStatus } from '../types/academy';
+import { BATCH_SLOTS, LEARNING_MODES } from '../data/catalog';
+import type {
+  Assessment,
+  BatchSlot,
+  DemoRequest,
+  DemoRequestStatus,
+  Enrollment,
+  EnrollmentStatus,
+  LearningMode,
+} from '../types/academy';
 
 interface StudentPortalProps {
   onBackHome: () => void;
@@ -33,7 +45,7 @@ interface StudentPortalProps {
   onNotify: (message: string) => void;
 }
 
-type PortalTab = 'enrollments' | 'assessments' | 'profile';
+type PortalTab = 'enrollments' | 'demos' | 'assessments' | 'profile';
 
 const STATUS_META: Record<
   EnrollmentStatus,
@@ -45,18 +57,38 @@ const STATUS_META: Record<
   cancelled: { label: 'Cancelled', colorClass: 'text-slate-500', Icon: XCircle },
 };
 
-function sortNewestFirst<T extends { createdAt: { toMillis: () => number } | null }>(
+const DEMO_STATUS_META: Record<
+  DemoRequestStatus,
+  { label: string; colorClass: string; Icon: React.ComponentType<{ className?: string }> }
+> = {
+  requested: { label: 'Requested', colorClass: 'text-amber-700', Icon: Clock },
+  scheduled: { label: 'Scheduled', colorClass: 'text-emerald-700', Icon: CheckCircle2 },
+  completed: { label: 'Completed', colorClass: 'text-sky-700', Icon: CheckCircle2 },
+  cancelled: { label: 'Cancelled', colorClass: 'text-slate-500', Icon: XCircle },
+};
+
+function defaultDemoDate(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function todayIsoDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function sortNewestFirst<T extends { createdAt: { toMillis: () => number } | null | undefined }>(
   items: T[]
 ): T[] {
   return [...items].sort((a, b) => {
-    const aMs = a.createdAt ? a.createdAt.toMillis() : 0;
-    const bMs = b.createdAt ? b.createdAt.toMillis() : 0;
+    const aMs = typeof a.createdAt?.toMillis === 'function' ? a.createdAt.toMillis() : Date.now();
+    const bMs = typeof b.createdAt?.toMillis === 'function' ? b.createdAt.toMillis() : Date.now();
     return bMs - aMs;
   });
 }
 
 function formatDate(enrollment: Enrollment): string {
-  if (!enrollment.createdAt) return 'Just now';
+  if (!enrollment.createdAt || typeof enrollment.createdAt.toDate !== 'function') return 'Just now';
   return enrollment.createdAt.toDate().toLocaleDateString('en-IN', {
     day: 'numeric',
     month: 'short',
@@ -83,6 +115,18 @@ export function StudentPortal({
   const [loadingAssessments, setLoadingAssessments] = useState(true);
   const [submittingAssess, setSubmittingAssess] = useState<Assessment | null>(null);
   const [submissionNote, setSubmissionNote] = useState('');
+
+  const [myDemoRequests, setMyDemoRequests] = useState<DemoRequest[]>([]);
+  const [loadingDemos, setLoadingDemos] = useState(true);
+  const [demoModalOpen, setDemoModalOpen] = useState(false);
+  const [demoEnrollmentId, setDemoEnrollmentId] = useState('');
+  const [demoDate, setDemoDate] = useState(defaultDemoDate());
+  const [demoSlot, setDemoSlot] = useState<BatchSlot>('Evening (6:00–8:00 PM)');
+  const [demoMode, setDemoMode] = useState<LearningMode>('Live Online');
+  const [demoTopicNote, setDemoTopicNote] = useState('');
+  const [demoFormError, setDemoFormError] = useState<string | null>(null);
+  const [savingDemo, setSavingDemo] = useState(false);
+  const [confirmCancelDemoId, setConfirmCancelDemoId] = useState<string | null>(null);
 
   const [displayName, setDisplayName] = useState('');
   const [phone, setPhone] = useState('');
@@ -148,6 +192,114 @@ export function StudentPortal({
     );
     return unsubscribe;
   }, [authReady, uid]);
+
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    setLoadingDemos(true);
+    const q = query(
+      collection(db, 'demo_requests'),
+      where('studentUserId', '==', uid),
+      limit(50)
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const rows: DemoRequest[] = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<DemoRequest, 'id'>),
+        }));
+        setMyDemoRequests(sortNewestFirst(rows));
+        setLoadingDemos(false);
+      },
+      (error) => {
+        logFirestoreError(error, OperationType.LIST, 'demo_requests');
+        setLoadingDemos(false);
+      }
+    );
+    return unsubscribe;
+  }, [authReady, uid]);
+
+  const approvedEnrollments = useMemo(
+    () => myEnrollments.filter((e) => e.status === 'approved'),
+    [myEnrollments]
+  );
+
+  const openDemoRequestModal = (enrollment?: Enrollment) => {
+    const target = enrollment ?? approvedEnrollments[0];
+    if (!target) return;
+    setDemoEnrollmentId(target.id);
+    setDemoDate(defaultDemoDate());
+    setDemoSlot(target.preferredBatch);
+    setDemoMode(target.learningMode);
+    setDemoTopicNote('');
+    setDemoFormError(null);
+    setDemoModalOpen(true);
+  };
+
+  const handleSubmitDemoRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDemoFormError(null);
+    if (!user) return;
+
+    const chosen = approvedEnrollments.find((enr) => enr.id === demoEnrollmentId);
+    if (!chosen) {
+      setDemoFormError('Please choose an approved enrollment to request a demo class.');
+      return;
+    }
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(demoDate)) {
+      setDemoFormError('Please select a valid preferred date.');
+      return;
+    }
+
+    setSavingDemo(true);
+    try {
+      await addDoc(collection(db, 'demo_requests'), {
+        studentUserId: user.uid,
+        enrollmentId: chosen.id,
+        studentName: chosen.studentName.slice(0, 80),
+        contactPhone: chosen.contactPhone.slice(0, 24),
+        contactEmail: (chosen.contactEmail || user.email || '').slice(0, 160),
+        programTitle: chosen.programTitle.slice(0, 120),
+        trackType: chosen.trackType,
+        preferredDate: demoDate,
+        preferredTimeSlot: demoSlot,
+        learningMode: demoMode,
+        topicNote: demoTopicNote.trim().slice(0, 400),
+        status: 'requested',
+        adminNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setDemoModalOpen(false);
+      setActiveTab('demos');
+      onNotify(`Demo class requested for ${chosen.programTitle}.`);
+    } catch (error) {
+      logFirestoreError(error, OperationType.CREATE, 'demo_requests');
+      setDemoFormError(
+        'Could not submit demo request. Please confirm your enrollment is still approved and retry.'
+      );
+    } finally {
+      setSavingDemo(false);
+    }
+  };
+
+  const handleCancelDemoRequest = async (requestId: string) => {
+    setBusyId(requestId);
+    setPortalError(null);
+    try {
+      await updateDoc(doc(db, 'demo_requests', requestId), {
+        status: 'cancelled',
+        updatedAt: serverTimestamp(),
+      });
+      setConfirmCancelDemoId(null);
+      onNotify('Demo class request cancelled.');
+    } catch (error) {
+      logFirestoreError(error, OperationType.UPDATE, `demo_requests/${requestId}`);
+      setPortalError('Unable to cancel this demo request. It may already be scheduled.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleCancelEnrollment = async (enrollmentId: string) => {
     setBusyId(enrollmentId);
@@ -302,6 +454,20 @@ export function StudentPortal({
           <button
             role="tab"
             type="button"
+            aria-selected={activeTab === 'demos'}
+            onClick={() => setActiveTab('demos')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              activeTab === 'demos'
+                ? 'bg-emerald-600 text-white font-semibold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Video className="w-3.5 h-3.5" />
+            Demo Classes ({myDemoRequests.length})
+          </button>
+          <button
+            role="tab"
+            type="button"
             aria-selected={activeTab === 'assessments'}
             onClick={() => setActiveTab('assessments')}
             className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
@@ -354,9 +520,15 @@ export function StudentPortal({
             ) : (
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                 {myEnrollments.map((item) => {
-                  const statusInfo = STATUS_META[item.status];
+                  const statusInfo = STATUS_META[item.status] ?? STATUS_META.pending;
                   const StatusIcon = statusInfo.Icon;
                   const canModify = item.status === 'pending';
+                  const isApproved = item.status === 'approved';
+                  const activeDemo = myDemoRequests.find(
+                    (d) =>
+                      d.enrollmentId === item.id &&
+                      (d.status === 'requested' || d.status === 'scheduled')
+                  );
 
                   return (
                     <article
@@ -461,6 +633,211 @@ export function StudentPortal({
                                 Cancel Application
                               </button>
                             </>
+                          )}
+                        </div>
+                      )}
+                      {isApproved && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-emerald-100 bg-emerald-50/50 -mx-6 -mb-6 mt-1 px-6 py-3.5 rounded-b-2xl">
+                          {activeDemo ? (
+                            <>
+                              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-800">
+                                <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                Demo {activeDemo.status === 'scheduled' ? 'scheduled' : 'requested'}{' '}
+                                · {activeDemo.preferredDate}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('demos')}
+                                className="text-xs font-semibold text-emerald-700 hover:text-emerald-900"
+                              >
+                                View Demo
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="text-xs text-emerald-800">
+                                Enrollment approved — demo class unlocked.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openDemoRequestModal(item)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors whitespace-nowrap"
+                              >
+                                <Video className="w-3.5 h-3.5" />
+                                Request Demo Class
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Demo Classes Tab */}
+        {activeTab === 'demos' && (
+          <section className="space-y-6">
+            {approvedEnrollments.length > 0 ? (
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5">
+                <div className="space-y-1">
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Request a Free Demo Class
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600">
+                    You have {approvedEnrollments.length} approved{' '}
+                    {approvedEnrollments.length === 1 ? 'enrollment' : 'enrollments'}. Pick a
+                    preferred date and slot and our team will confirm your session.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openDemoRequestModal()}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Video className="w-4 h-4" />
+                  Request Demo Class
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-3">
+                <Video className="w-8 h-8 text-slate-300 mx-auto" />
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Demo class requests unlock after approval
+                </h2>
+                <p className="text-sm text-slate-500 max-w-md mx-auto">
+                  Once an administrator approves your enrollment application, you can book a demo
+                  class with your preferred date, timing, and learning mode right here.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('enrollments')}
+                    className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    View My Enrollments
+                  </button>
+                  {myEnrollments.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={onNewEnrollment}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-600 text-white text-xs sm:text-sm font-semibold hover:bg-sky-700"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Enroll Now
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {loadingDemos ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+                Loading your demo class requests…
+              </div>
+            ) : myDemoRequests.length === 0 ? (
+              approvedEnrollments.length > 0 ? (
+                <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                  No demo classes requested yet. Use the button above to book your first session.
+                </div>
+              ) : null
+            ) : (
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                {myDemoRequests.map((demo) => {
+                  const meta = DEMO_STATUS_META[demo.status] ?? DEMO_STATUS_META.requested;
+                  const DemoIcon = meta.Icon;
+                  const canCancel = demo.status === 'requested';
+
+                  return (
+                    <article
+                      key={demo.id}
+                      className="rounded-2xl border border-slate-200 bg-white p-6 flex flex-col justify-between gap-4"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="text-slate-500">
+                            {demo.trackType === 'software_training'
+                              ? 'Software Training'
+                              : 'School Tuition'}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1.5 font-semibold ${meta.colorClass}`}
+                          >
+                            <DemoIcon className="w-3.5 h-3.5" />
+                            {meta.label}
+                          </span>
+                        </div>
+
+                        <h3 className="text-base font-semibold text-slate-900">
+                          {demo.programTitle}
+                        </h3>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-1.5 gap-x-4 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                          <div>
+                            <span className="text-slate-400">Preferred Date: </span>
+                            <span className="font-[family-name:var(--font-mono)] text-slate-900 font-medium">
+                              {demo.preferredDate}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400">Mode: </span>
+                            <span className="text-slate-800">{demo.learningMode}</span>
+                          </div>
+                          <div className="sm:col-span-2">
+                            <span className="text-slate-400">Time Slot: </span>
+                            <span className="text-slate-800">{demo.preferredTimeSlot}</span>
+                          </div>
+                          {demo.topicNote && (
+                            <div className="sm:col-span-2 pt-1">
+                              <span className="text-slate-400">Your note: </span>
+                              <span className="text-slate-700">{demo.topicNote}</span>
+                            </div>
+                          )}
+                          {demo.adminNote && (
+                            <div className="sm:col-span-2 mt-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-900">
+                              <span className="font-semibold">Academy update: </span>
+                              <span>{demo.adminNote}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {canCancel && (
+                        <div className="flex items-center justify-end border-t border-slate-100 pt-3.5 text-xs">
+                          {confirmCancelDemoId === demo.id ? (
+                            <div className="flex items-center justify-between gap-3 w-full">
+                              <span className="text-rose-700 font-medium">
+                                Cancel this demo request?
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmCancelDemoId(null)}
+                                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900"
+                                >
+                                  Keep
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === demo.id}
+                                  onClick={() => void handleCancelDemoRequest(demo.id)}
+                                  className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 disabled:opacity-50"
+                                >
+                                  {busyId === demo.id ? 'Cancelling…' : 'Confirm'}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmCancelDemoId(demo.id)}
+                              className="font-medium text-slate-500 hover:text-rose-600"
+                            >
+                              Cancel Request
+                            </button>
                           )}
                         </div>
                       )}
@@ -700,6 +1077,166 @@ export function StudentPortal({
                 className="px-4 py-2 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700 disabled:opacity-50"
               >
                 {busyId === submittingAssess.id ? 'Submitting…' : 'Confirm Submit'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {demoModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="demo-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDemoModalOpen(false);
+          }}
+        >
+          <form
+            onSubmit={handleSubmitDemoRequest}
+            className="my-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="demo-modal-title" className="text-lg font-bold text-slate-900">
+                  Request Demo Class
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Available for your admin-approved enrollments.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close demo class dialog"
+                onClick={() => setDemoModalOpen(false)}
+                className="text-slate-400 hover:text-slate-900"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {demoFormError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+              >
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{demoFormError}</span>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label htmlFor="demo-enrollment" className="block text-xs font-medium text-slate-700">
+                Approved Enrollment *
+              </label>
+              <select
+                id="demo-enrollment"
+                required
+                value={demoEnrollmentId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setDemoEnrollmentId(nextId);
+                  const found = approvedEnrollments.find((enr) => enr.id === nextId);
+                  if (found) {
+                    setDemoSlot(found.preferredBatch);
+                    setDemoMode(found.learningMode);
+                  }
+                }}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+              >
+                {approvedEnrollments.map((enr) => (
+                  <option key={enr.id} value={enr.id}>
+                    {enr.programTitle} ({enr.studentName})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label htmlFor="demo-date" className="block text-xs font-medium text-slate-700">
+                  Preferred Date *
+                </label>
+                <input
+                  id="demo-date"
+                  type="date"
+                  required
+                  min={todayIsoDate()}
+                  value={demoDate}
+                  onChange={(e) => setDemoDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 font-[family-name:var(--font-mono)] focus:border-emerald-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="demo-mode" className="block text-xs font-medium text-slate-700">
+                  Session Mode
+                </label>
+                <select
+                  id="demo-mode"
+                  value={demoMode}
+                  onChange={(e) => setDemoMode(e.target.value as LearningMode)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                >
+                  {LEARNING_MODES.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="demo-slot" className="block text-xs font-medium text-slate-700">
+                Preferred Time Slot
+              </label>
+              <select
+                id="demo-slot"
+                value={demoSlot}
+                onChange={(e) => setDemoSlot(e.target.value as BatchSlot)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+              >
+                {BATCH_SLOTS.map((slot) => (
+                  <option key={slot} value={slot}>
+                    {slot}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor="demo-topic" className="font-medium text-slate-700">
+                  Topics or Questions (optional)
+                </label>
+                <span className="text-slate-400 tabular-nums">{demoTopicNote.length}/400</span>
+              </div>
+              <textarea
+                id="demo-topic"
+                rows={3}
+                maxLength={400}
+                value={demoTopicNote}
+                onChange={(e) => setDemoTopicNote(e.target.value)}
+                placeholder="Any specific chapter, language topic, or questions for the demo session…"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none resize-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={() => setDemoModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingDemo}
+                className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {savingDemo ? 'Submitting…' : 'Submit Demo Request'}
               </button>
             </div>
           </form>

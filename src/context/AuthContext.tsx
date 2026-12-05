@@ -55,6 +55,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Deduplicate concurrent profile creations/updates between signInWithPopup & onAuthStateChanged
   const syncPromiseRef = useRef<Promise<void> | null>(null);
+  // Skip auto profile sync while checking whether an admin login attempt is authorized
+  const verifyingAdminRef = useRef(false);
 
   const ensureUserProfileDoc = useCallback(
     async (targetUser?: User, details?: PendingProfileDetails): Promise<void> => {
@@ -63,6 +65,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!activeUser || !activeEmail) return;
 
       const runSync = async () => {
+        // Bail out if user signed out (e.g., rejected non-admin attempt) before this queued sync ran
+        if (!auth.currentUser || auth.currentUser.uid !== activeUser.uid) return;
+
         const cleanInputName = details?.displayName?.trim().slice(0, 80) || '';
         const cleanInputPhone = details?.phone?.trim().slice(0, 24) || '';
         const validPhone = OPTIONAL_PHONE_REGEX.test(cleanInputPhone) ? cleanInputPhone : '';
@@ -153,8 +158,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      if (verifyingAdminRef.current) {
+        return;
+      }
+
       try {
         const adminFlag = await checkAdminStatus(nextUser);
+        if (!auth.currentUser || auth.currentUser.uid !== nextUser.uid) return;
         setIsAdmin(adminFlag);
         await ensureUserProfileDoc(nextUser);
       } catch (err) {
@@ -174,12 +184,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ): Promise<{ ok: boolean; isAdmin: boolean }> => {
       setSigningIn(true);
       setAuthError(null);
+      if (options?.requireAdmin) {
+        verifyingAdminRef.current = true;
+      }
       try {
         const credential = await signInWithPopup(auth, googleProvider);
         const adminFlag = await checkAdminStatus(credential.user);
 
         if (options?.requireAdmin && !adminFlag) {
           await firebaseSignOut(auth);
+          setUser(null);
           setProfile(null);
           setIsAdmin(false);
           setAuthError(
@@ -190,10 +204,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         await ensureUserProfileDoc(credential.user, details);
         setIsAdmin(adminFlag);
+        setAuthReady(true);
         return { ok: true, isAdmin: adminFlag };
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to complete sign-in.';
-        if (message.includes('popup-closed-by-user')) {
+        if (message.includes('popup-closed-by-user') || message.includes('cancelled-popup-request')) {
           setAuthError('Sign-in window was closed before completing login. Please try again.');
         } else if (message.includes('popup-blocked')) {
           setAuthError(
@@ -204,6 +219,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         return { ok: false, isAdmin: false };
       } finally {
+        verifyingAdminRef.current = false;
         setSigningIn(false);
       }
     },
@@ -237,6 +253,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const userRef = doc(db, 'users', activeUser.uid);
 
     try {
+      await ensureUserProfileDoc(activeUser);
       await updateDoc(userRef, {
         displayName: trimmedName,
         phone: trimmedPhone,
@@ -254,7 +271,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, profilePath);
     }
-  }, []);
+  }, [ensureUserProfileDoc]);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 

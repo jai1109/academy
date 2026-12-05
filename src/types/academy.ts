@@ -114,3 +114,23 @@ export interface Assessment {
   updatedAt: Timestamp | null;
 }
 
+export type DemoRequestStatus = 'requested' | 'scheduled' | 'completed' | 'cancelled';
+
+export interface DemoRequest {
+  id: string;
+  studentUserId: string;
+  enrollmentId: string;
+  studentName: string;
+  contactPhone: string;
+  contactEmail: string;
+  programTitle: string;
+  trackType: TrackType;
+  preferredDate: string;
+  preferredTimeSlot: BatchSlot;
+  learningMode: LearningMode;
+  topicNote: string;
+  status: DemoRequestStatus;
+  adminNote: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
