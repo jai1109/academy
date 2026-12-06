@@ -775,8 +775,8 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
   }
 
   return (
-    <main className="flex-1 bg-transparent py-10 lg:py-14">
-      <div className="mx-auto max-w-6xl px-6 lg:px-8 space-y-8">
+    <main className="flex-1 bg-transparent py-8 lg:py-10">
+      <div className="w-full px-4 sm:px-6 lg:px-8 xl:px-10 space-y-7">
         <div className="flex flex-col gap-5 border-b border-slate-200 pb-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-2">
             <button

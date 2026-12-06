@@ -20,10 +20,8 @@
         },
         "email": {
           "type": "string",
-          "format": "email",
-          "minLength": 5,
           "maxLength": 160,
-          "description": "Verified account email address."
+          "description": "Verified account email address, or empty string for phone-OTP verified accounts."
         },
         "phone": {
           "type": "string",

@@ -92,7 +92,7 @@ export function StudentDashboardSummary({
   loading,
   onSelectTab,
 }: StudentDashboardSummaryProps) {
-  const [chartView, setChartView] = useState<'auto' | 'scores' | 'activity'>('auto');
+  const [chartView, setChartView] = useState<'categories' | 'scores'>('categories');
 
   const stats = useMemo(() => {
     const today = todayIso();
@@ -100,6 +100,7 @@ export function StudentDashboardSummary({
     const activeEnrollments = enrollments.filter((e) => e.status !== 'cancelled');
     const approvedCount = enrollments.filter((e) => e.status === 'approved').length;
     const pendingEnrollmentCount = enrollments.filter((e) => e.status === 'pending').length;
+    const waitlistedEnrollmentCount = enrollments.filter((e) => e.status === 'waitlisted').length;
 
     const assignedCount = assessments.filter((a) => a.status === 'assigned').length;
     const inProgressCount = assessments.filter((a) => a.status === 'in_progress').length;
@@ -202,41 +203,116 @@ export function StudentDashboardSummary({
         };
       });
 
-    const activityBarData = [
-      {
-        name: 'Enrolled',
-        fullTitle: 'Courses Enrolled',
-        value: activeEnrollments.length,
-        color: '#0284C7',
-        detail: `${approvedCount} approved · ${pendingEnrollmentCount} pending`,
-      },
+    const enrollmentChartData = [
       {
         name: 'Approved',
-        fullTitle: 'Approved Batches',
+        fullTitle: 'Approved Enrollments',
         value: approvedCount,
         color: '#059669',
-        detail: 'Eligible for demo classes',
+        dotClass: 'bg-emerald-600',
+        detail: 'Active & demo-eligible',
       },
       {
         name: 'Pending',
-        fullTitle: 'Pending Assessments',
-        value: pendingAssessments,
+        fullTitle: 'Pending Review',
+        value: pendingEnrollmentCount,
+        color: '#0284C7',
+        dotClass: 'bg-sky-600',
+        detail: 'Awaiting admission approval',
+      },
+      {
+        name: 'Waitlisted',
+        fullTitle: 'Waitlisted',
+        value: waitlistedEnrollmentCount,
         color: '#D97706',
-        detail: `${assignedCount} assigned · ${inProgressCount} in progress`,
+        dotClass: 'bg-amber-600',
+        detail: 'Queued for next batch',
+      },
+    ];
+    const nonZeroEnrollmentDonut = enrollmentChartData.filter((d) => d.value > 0);
+
+    const assessmentCategoryData = [
+      {
+        name: 'Asgn',
+        fullTitle: 'Assigned',
+        value: assignedCount,
+        color: ASSESSMENT_COLORS.assigned,
+        detail: 'Ready to start',
       },
       {
-        name: 'Submitted',
-        fullTitle: 'Submitted Tasks',
+        name: 'Active',
+        fullTitle: 'In Progress',
+        value: inProgressCount,
+        color: ASSESSMENT_COLORS.in_progress,
+        detail: 'Currently active',
+      },
+      {
+        name: 'Subm',
+        fullTitle: 'Submitted',
         value: submittedCount,
-        color: '#4F46E5',
-        detail: 'Waiting for review',
+        color: ASSESSMENT_COLORS.submitted,
+        detail: 'Awaiting mentor grade',
       },
       {
-        name: 'Mocks / Demos',
-        fullTitle: 'Upcoming Mock Interviews & Demos',
-        value: upcomingSessionsTotal,
+        name: 'Graded',
+        fullTitle: 'Graded',
+        value: gradedItems.length,
+        color: ASSESSMENT_COLORS.graded,
+        detail: 'Completed & reviewed',
+      },
+    ];
+
+    const scheduledMocksTotal = mockInterviews.filter((m) => m.status === 'scheduled').length;
+    const completedMocksTotal = mockInterviews.filter((m) => m.status === 'completed').length;
+    const cancelledMocksTotal = mockInterviews.filter((m) => m.status === 'cancelled').length;
+    const mockCategoryData = [
+      {
+        name: 'Scheduled',
+        fullTitle: 'Scheduled Mock Interviews',
+        value: scheduledMocksTotal,
+        color: '#4F46E5',
+        detail: `${upcomingMockCount} upcoming`,
+      },
+      {
+        name: 'Completed',
+        fullTitle: 'Completed Mock Interviews',
+        value: completedMocksTotal,
+        color: '#059669',
+        detail: 'Finished sessions',
+      },
+      {
+        name: 'Cancelled',
+        fullTitle: 'Cancelled Mock Interviews',
+        value: cancelledMocksTotal,
+        color: '#94A3B8',
+        detail: 'Cancelled sessions',
+      },
+    ];
+
+    const requestedDemosTotal = demoRequests.filter((d) => d.status === 'requested').length;
+    const scheduledDemosTotal = demoRequests.filter((d) => d.status === 'scheduled').length;
+    const completedDemosTotal = demoRequests.filter((d) => d.status === 'completed').length;
+    const demoCategoryData = [
+      {
+        name: 'Req',
+        fullTitle: 'Requested Demos',
+        value: requestedDemosTotal,
+        color: '#D97706',
+        detail: 'Awaiting time slot',
+      },
+      {
+        name: 'Sched',
+        fullTitle: 'Scheduled Demos',
+        value: scheduledDemosTotal,
         color: '#0D9488',
-        detail: `${upcomingMockCount} mock · ${upcomingDemos.length} demo`,
+        detail: 'Google Meet confirmed',
+      },
+      {
+        name: 'Done',
+        fullTitle: 'Completed Demos',
+        value: completedDemosTotal,
+        color: '#059669',
+        detail: 'Attended demo classes',
       },
     ];
 
@@ -253,21 +329,23 @@ export function StudentDashboardSummary({
       upcomingScheduledMocks,
       upcomingDemosCount: upcomingDemos.length,
       upcomingMockAssessmentsCount: upcomingMockAssessments.length,
+      totalMocks: mockInterviews.length,
+      totalDemos: demoRequests.length,
       nextSessionLabel,
       completionPct,
       donutData,
       nonZeroDonut,
       scoreBarData,
-      activityBarData,
+      enrollmentChartData,
+      nonZeroEnrollmentDonut,
+      assessmentCategoryData,
+      mockCategoryData,
+      demoCategoryData,
+      upcomingSessionsTotal,
     };
   }, [enrollments, assessments, demoRequests, mockInterviews]);
 
-  const activeChart: 'scores' | 'activity' =
-    chartView === 'auto'
-      ? stats.scoreBarData.length > 0
-        ? 'scores'
-        : 'activity'
-      : chartView;
+  const activeChart = chartView;
 
   if (loading) {
     return (
@@ -471,7 +549,7 @@ export function StudentDashboardSummary({
       {/* Data Visualizations Row */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Donut: Assessment Status Breakdown */}
-        <div className="lg:col-span-5 rounded-2xl border border-white/70 bg-white/80 backdrop-blur-md p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
+        <div className="lg:col-span-4 rounded-2xl border border-white/70 bg-white/80 backdrop-blur-md p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Assessment Progress</h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -540,17 +618,19 @@ export function StudentDashboardSummary({
           )}
         </div>
 
-        {/* Bar Chart: Graded Scores / Activity Overview */}
-        <div className="lg:col-span-7 rounded-2xl border border-white/70 bg-white/80 backdrop-blur-md p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
+        {/* Separate Graphical Representations by Category / Graded Scores */}
+        <div className="lg:col-span-8 rounded-2xl border border-white/70 bg-white/80 backdrop-blur-md p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                {activeChart === 'scores' ? 'Recent Graded Scores (%)' : 'Portal Activity Overview'}
+                {activeChart === 'scores'
+                  ? 'Recent Graded Scores (%)'
+                  : 'Category Visual Breakdown'}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {activeChart === 'scores'
                   ? 'Percentage scores from your latest graded activities'
-                  : 'Live count of enrollments, tasks, and upcoming sessions'}
+                  : 'Separate graphical view for Enrollments, Assessments, Mock Interviews, and Demos'}
               </p>
             </div>
 
@@ -561,14 +641,14 @@ export function StudentDashboardSummary({
             >
               <button
                 type="button"
-                onClick={() => setChartView('activity')}
+                onClick={() => setChartView('categories')}
                 className={`px-2.5 py-1 rounded-md transition-colors ${
-                  activeChart === 'activity'
+                  activeChart === 'categories'
                     ? 'bg-white text-slate-900 shadow-2xs font-semibold'
                     : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
-                Activity
+                By Category
               </button>
               <button
                 type="button"
@@ -584,46 +664,271 @@ export function StudentDashboardSummary({
             </div>
           </div>
 
-          {activeChart === 'scores' && stats.scoreBarData.length === 0 ? (
-            <div className="flex h-44 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 text-center text-xs text-slate-500">
-              No graded assessments yet. Switch to Activity to view your enrollment and task
-              totals.
-            </div>
+          {activeChart === 'scores' ? (
+            stats.scoreBarData.length === 0 ? (
+              <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 text-center text-xs text-slate-500">
+                No graded assessments yet. Switch to By Category to view each portal category chart.
+              </div>
+            ) : (
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={stats.scoreBarData}
+                    margin={{ top: 8, right: 8, left: -20, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis
+                      dataKey="name"
+                      tick={{ fontSize: 11, fill: '#475569' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      domain={[0, 100]}
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(226, 232, 240, 0.4)' }}
+                      content={<ChartTooltip unit="%" />}
+                    />
+                    <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={42}>
+                      {stats.scoreBarData.map((entry) => (
+                        <Cell key={entry.name} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )
           ) : (
-            <div className="h-44 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={activeChart === 'scores' ? stats.scoreBarData : stats.activityBarData}
-                  margin={{ top: 8, right: 8, left: -20, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 11, fill: '#475569' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    domain={activeChart === 'scores' ? [0, 100] : [0, 'auto']}
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={{ fill: 'rgba(226, 232, 240, 0.4)' }}
-                    content={<ChartTooltip unit={activeChart === 'scores' ? '%' : ''} />}
-                  />
-                  <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={42}>
-                    {(activeChart === 'scores'
-                      ? stats.scoreBarData
-                      : stats.activityBarData
-                    ).map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+              {/* 1. Courses Enrolled — Donut Graph */}
+              <div className="border-t border-slate-200/80 pt-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-slate-900">Courses Enrolled</h3>
+                    <p className="text-[11px] text-slate-500">
+                      {stats.activeEnrollmentsCount} active total
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('enrollments')}
+                    className="text-[11px] font-medium text-sky-700 hover:text-sky-900"
+                  >
+                    Open
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 items-center gap-2 h-28">
+                  <div className="relative h-28 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={
+                            stats.nonZeroEnrollmentDonut.length > 0
+                              ? stats.nonZeroEnrollmentDonut
+                              : [{ name: 'Empty', value: 1, color: '#E2E8F0' }]
+                          }
+                          dataKey="value"
+                          nameKey="name"
+                          innerRadius={28}
+                          outerRadius={42}
+                          paddingAngle={stats.nonZeroEnrollmentDonut.length > 1 ? 3 : 0}
+                          strokeWidth={0}
+                        >
+                          {(stats.nonZeroEnrollmentDonut.length > 0
+                            ? stats.nonZeroEnrollmentDonut
+                            : [{ name: 'Empty', value: 1, color: '#E2E8F0' }]
+                          ).map((entry) => (
+                            <Cell key={entry.name} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        {stats.nonZeroEnrollmentDonut.length > 0 && (
+                          <Tooltip content={<ChartTooltip />} />
+                        )}
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                      <span className="font-[family-name:var(--font-mono)] text-sm font-bold text-slate-900 tabular-nums">
+                        {stats.activeEnrollmentsCount}
+                      </span>
+                    </div>
+                  </div>
+                  <ul className="space-y-1.5 text-[11px]">
+                    {stats.enrollmentChartData.map((item) => (
+                      <li key={item.name} className="flex items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 text-slate-600 truncate">
+                          <span className={`h-2 w-2 rounded-full shrink-0 ${item.dotClass}`} />
+                          {item.name}
+                        </span>
+                        <span className="font-[family-name:var(--font-mono)] font-semibold text-slate-900 tabular-nums">
+                          {item.value}
+                        </span>
+                      </li>
                     ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+                  </ul>
+                </div>
+              </div>
+
+              {/* 2. Assessments — Vertical Bar Graph */}
+              <div className="border-t border-slate-200/80 pt-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-slate-900">Assessments</h3>
+                    <p className="text-[11px] text-slate-500">
+                      {stats.pendingAssessments} pending · {stats.totalAssessments} total
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('assessments')}
+                    className="text-[11px] font-medium text-amber-700 hover:text-amber-900"
+                  >
+                    Open
+                  </button>
+                </div>
+                <div className="h-28 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={stats.assessmentCategoryData}
+                      margin={{ top: 6, right: 4, left: -26, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="2 2" stroke="#E2E8F0" vertical={false} />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fontSize: 10, fill: '#475569' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        domain={[0, (max: number) => Math.max(max, 2)]}
+                        tick={{ fontSize: 10, fill: '#64748B' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        cursor={{ fill: 'rgba(226, 232, 240, 0.4)' }}
+                        content={<ChartTooltip />}
+                      />
+                      <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={26}>
+                        {stats.assessmentCategoryData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* 3. Mock Interviews — Horizontal Bar Graph */}
+              <div className="border-t border-slate-200/80 pt-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-slate-900">Mock Interviews</h3>
+                    <p className="text-[11px] text-slate-500">
+                      {stats.upcomingMockCount} upcoming · {stats.totalMocks} total
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('mocks')}
+                    className="text-[11px] font-medium text-indigo-700 hover:text-indigo-900"
+                  >
+                    Open
+                  </button>
+                </div>
+                <div className="h-28 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={stats.mockCategoryData}
+                      layout="vertical"
+                      margin={{ top: 4, right: 12, left: 6, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="2 2" stroke="#E2E8F0" horizontal={false} />
+                      <XAxis
+                        type="number"
+                        allowDecimals={false}
+                        domain={[0, (max: number) => Math.max(max, 2)]}
+                        tick={{ fontSize: 10, fill: '#64748B' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        width={62}
+                        tick={{ fontSize: 10, fill: '#475569' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        cursor={{ fill: 'rgba(226, 232, 240, 0.4)' }}
+                        content={<ChartTooltip />}
+                      />
+                      <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={14}>
+                        {stats.mockCategoryData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* 4. Demo Classes — Vertical Bar Graph */}
+              <div className="border-t border-slate-200/80 pt-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-slate-900">Demo Classes</h3>
+                    <p className="text-[11px] text-slate-500">
+                      {stats.upcomingDemosCount} upcoming · {stats.totalDemos} total
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('demos')}
+                    className="text-[11px] font-medium text-teal-700 hover:text-teal-900"
+                  >
+                    Open
+                  </button>
+                </div>
+                <div className="h-28 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={stats.demoCategoryData}
+                      margin={{ top: 6, right: 4, left: -26, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="2 2" stroke="#E2E8F0" vertical={false} />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fontSize: 10, fill: '#475569' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        domain={[0, (max: number) => Math.max(max, 2)]}
+                        tick={{ fontSize: 10, fill: '#64748B' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        cursor={{ fill: 'rgba(226, 232, 240, 0.4)' }}
+                        content={<ChartTooltip />}
+                      />
+                      <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={30}>
+                        {stats.demoCategoryData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
             </div>
           )}
         </div>

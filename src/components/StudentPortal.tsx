@@ -20,10 +20,12 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  LayoutDashboard,
   LogOut,
   Pencil,
   Plus,
   Send,
+  User,
   Video,
   X,
   XCircle,
@@ -56,6 +58,7 @@ interface StudentPortalProps {
   onNewEnrollment: () => void;
   onEditEnrollment: (enrollment: Enrollment) => void;
   onNotify: (message: string) => void;
+  onViewChange?: (view: 'dashboard' | 'profile_hub') => void;
 }
 
 type PortalTab = 'enrollments' | 'demos' | 'mocks' | 'assessments' | 'profile';
@@ -114,10 +117,22 @@ export function StudentPortal({
   onNewEnrollment,
   onEditEnrollment,
   onNotify,
+  onViewChange,
 }: StudentPortalProps) {
   const { user, profile, authReady, signOut, updateProfileDetails } = useAuth();
+  const [portalView, setPortalView] = useState<'dashboard' | 'profile_hub'>('dashboard');
   const [activeTab, setActiveTab] = useState<PortalTab>('enrollments');
   const [portalError, setPortalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    onViewChange?.(portalView);
+  }, [portalView, onViewChange]);
+
+  const openProfileSection = (tab: PortalTab = 'enrollments') => {
+    setActiveTab(tab);
+    setPortalView('profile_hub');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const [myEnrollments, setMyEnrollments] = useState<Enrollment[]>([]);
   const [loadingMine, setLoadingMine] = useState(true);
@@ -489,7 +504,7 @@ export function StudentPortal({
         updatedAt: serverTimestamp(),
       });
       setDemoModalOpen(false);
-      setActiveTab('demos');
+      openProfileSection('demos');
       onNotify(`Demo class requested for ${chosen.programTitle}.`);
     } catch (error) {
       logFirestoreError(error, OperationType.CREATE, 'demo_requests');
@@ -601,32 +616,43 @@ export function StudentPortal({
   if (!user) return null;
 
   return (
-    <main className="flex-1 bg-transparent py-10 lg:py-14">
-      <div className="mx-auto max-w-6xl px-6 lg:px-8 space-y-8">
+    <main className="flex-1 bg-transparent py-8 lg:py-10">
+      <div className="w-full px-4 sm:px-6 lg:px-8 xl:px-10 space-y-7">
         <div className="flex flex-col gap-5 border-b border-slate-200 pb-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-2">
             <button
               type="button"
-              onClick={onBackHome}
+              onClick={
+                portalView === 'profile_hub'
+                  ? () => {
+                      setPortalView('dashboard');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  : onBackHome
+              }
               className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-sky-700 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              Back to Home
+              {portalView === 'profile_hub' ? 'Back to Dashboard' : 'Back to Home'}
             </button>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              Student Portal
+              {portalView === 'profile_hub' ? 'My Profile & Activity' : 'Student Portal'}
             </h1>
             <p className="text-sm text-slate-600">
               <span className="font-medium text-slate-900">
                 {profile?.displayName || user.displayName || 'Student'}
               </span>
-              <span aria-hidden="true"> · </span>
-              <span>{user.email}</span>
-              {profile?.phone && (
+              {user.email && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span>{user.email}</span>
+                </>
+              )}
+              {(profile?.phone || user.phoneNumber) && (
                 <>
                   <span aria-hidden="true"> · </span>
                   <span className="font-[family-name:var(--font-mono)] text-xs">
-                    {profile.phone}
+                    {profile?.phone || user.phoneNumber}
                   </span>
                 </>
               )}
@@ -634,6 +660,28 @@ export function StudentPortal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {portalView === 'dashboard' ? (
+              <button
+                type="button"
+                onClick={() => openProfileSection(activeTab)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-sky-200 bg-white text-sm font-semibold text-sky-700 hover:bg-sky-50 hover:border-sky-300 transition-colors whitespace-nowrap"
+              >
+                <User className="w-4 h-4" />
+                Profile
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalView('dashboard');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap"
+              >
+                <LayoutDashboard className="w-4 h-4 text-sky-600" />
+                Dashboard
+              </button>
+            )}
             <button
               type="button"
               onClick={onNewEnrollment}
@@ -675,21 +723,23 @@ export function StudentPortal({
           </div>
         )}
 
-        <StudentDashboardSummary
-          enrollments={myEnrollments}
-          assessments={myAssessments}
-          demoRequests={myDemoRequests}
-          mockInterviews={myMockInterviews}
-          nowMs={nowMs}
-          loading={loadingMine && loadingAssessments && loadingDemos && loadingMocks}
-          onSelectTab={(tab) => setActiveTab(tab)}
-        />
-
-        <div
-          role="tablist"
-          aria-label="Student portal sections"
-          className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-white/85 backdrop-blur-md p-1 border border-white/70 shadow-xs"
-        >
+        {portalView === 'dashboard' ? (
+          <StudentDashboardSummary
+            enrollments={myEnrollments}
+            assessments={myAssessments}
+            demoRequests={myDemoRequests}
+            mockInterviews={myMockInterviews}
+            nowMs={nowMs}
+            loading={loadingMine && loadingAssessments && loadingDemos && loadingMocks}
+            onSelectTab={(tab) => openProfileSection(tab)}
+          />
+        ) : (
+          <div className="space-y-6">
+            <div
+              role="tablist"
+              aria-label="Student portal sections"
+              className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-white/85 backdrop-blur-md p-1 border border-white/70 shadow-xs"
+            >
           <button
             role="tab"
             type="button"
@@ -1484,76 +1534,158 @@ export function StudentPortal({
 
         {/* Profile Tab */}
         {activeTab === 'profile' && (
-          <section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-            <h2 className="text-lg font-semibold text-slate-900">Account Profile</h2>
-            <p className="text-xs text-slate-500 mt-1">
-              Used to pre-fill future enrollment applications.
-            </p>
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-6 rounded-2xl border border-white/75 bg-white/88 backdrop-blur-md p-6 sm:p-8 shadow-sm">
+              <h2 className="text-lg font-semibold text-slate-900">Account Profile</h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Used to pre-fill future enrollment applications.
+              </p>
 
-            <form onSubmit={handleSaveProfile} className="mt-5 space-y-4">
-              {profileError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
-                >
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{profileError}</span>
+              <form onSubmit={handleSaveProfile} className="mt-5 space-y-4">
+                {profileError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+                  >
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>{profileError}</span>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label htmlFor="profile-email" className="block text-xs font-medium text-slate-700">
+                    {user.email ? 'Verified Email' : 'Verified Sign-In Phone'}
+                  </label>
+                  <input
+                    id="profile-email"
+                    type="text"
+                    disabled
+                    value={user.email || user.phoneNumber || ''}
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed"
+                  />
                 </div>
-              )}
 
-              <div className="space-y-1.5">
-                <label htmlFor="profile-email" className="block text-xs font-medium text-slate-700">
-                  Verified Email
-                </label>
-                <input
-                  id="profile-email"
-                  type="email"
-                  disabled
-                  value={user.email || ''}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed"
-                />
+                <div className="space-y-1.5">
+                  <label htmlFor="profile-name" className="block text-xs font-medium text-slate-700">
+                    Full Name
+                  </label>
+                  <input
+                    id="profile-name"
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="profile-phone" className="block text-xs font-medium text-slate-700">
+                    Phone Number (optional)
+                  </label>
+                  <input
+                    id="profile-phone"
+                    type="tel"
+                    maxLength={24}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none font-[family-name:var(--font-mono)]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="px-5 py-2.5 rounded-lg bg-sky-600 text-white text-sm font-semibold hover:bg-sky-700 disabled:opacity-50 transition-colors"
+                >
+                  {savingProfile ? 'Saving…' : 'Save Profile'}
+                </button>
+              </form>
+            </div>
+
+            <div className="lg:col-span-6 rounded-2xl border border-white/75 bg-white/85 backdrop-blur-md p-6 sm:p-8 shadow-sm space-y-6">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900">Academy Snapshot</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  {user.email ? 'Signed in with Google' : 'Signed in with Phone OTP'} · Live
+                  summary of your account records.
+                </p>
               </div>
 
-              <div className="space-y-1.5">
-                <label htmlFor="profile-name" className="block text-xs font-medium text-slate-700">
-                  Full Name
-                </label>
-                <input
-                  id="profile-name"
-                  type="text"
-                  required
-                  minLength={2}
-                  maxLength={80}
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
-                />
+              <div className="grid grid-cols-2 gap-4 border-t border-slate-200/80 pt-5">
+                <div>
+                  <p className="font-[family-name:var(--font-mono)] text-2xl font-bold text-slate-900 tabular-nums">
+                    {myEnrollments.length}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">Total Enrollments</p>
+                </div>
+                <div>
+                  <p className="font-[family-name:var(--font-mono)] text-2xl font-bold text-emerald-700 tabular-nums">
+                    {myEnrollments.filter((e) => e.status === 'approved').length}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">Approved Batches</p>
+                </div>
+                <div>
+                  <p className="font-[family-name:var(--font-mono)] text-2xl font-bold text-indigo-700 tabular-nums">
+                    {myMockInterviews.length}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">Mock Interviews</p>
+                </div>
+                <div>
+                  <p className="font-[family-name:var(--font-mono)] text-2xl font-bold text-sky-700 tabular-nums">
+                    {myAssessments.length}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">Assessments Assigned</p>
+                </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label htmlFor="profile-phone" className="block text-xs font-medium text-slate-700">
-                  Phone Number (optional)
-                </label>
-                <input
-                  id="profile-phone"
-                  type="tel"
-                  maxLength={24}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 98765 43210"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none font-[family-name:var(--font-mono)]"
-                />
+              <div className="border-t border-slate-200/80 pt-5 space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
+                  Quick Navigation
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('enrollments')}
+                    className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 hover:border-sky-300 hover:text-sky-700 transition-colors"
+                  >
+                    My Enrollments →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('assessments')}
+                    className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 hover:border-sky-300 hover:text-sky-700 transition-colors"
+                  >
+                    Assessments →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('mocks')}
+                    className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 hover:border-indigo-300 hover:text-indigo-700 transition-colors"
+                  >
+                    Mock Interviews →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('demos')}
+                    className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 hover:border-emerald-300 hover:text-emerald-700 transition-colors"
+                  >
+                    Demo Classes →
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={savingProfile}
-                className="px-5 py-2.5 rounded-lg bg-sky-600 text-white text-sm font-semibold hover:bg-sky-700 disabled:opacity-50 transition-colors"
-              >
-                {savingProfile ? 'Saving…' : 'Save Profile'}
-              </button>
-            </form>
+              <div className="border-t border-slate-200/80 pt-4 text-xs text-slate-500 space-y-1">
+                <p className="font-medium text-slate-700">Need help with batches or fees?</p>
+                <p>Mon – Sat · 7:00 AM to 8:30 PM IST · softwaretrainings11@gmail.com</p>
+              </div>
+            </div>
           </section>
+        )}
+          </div>
         )}
       </div>
 
@@ -1778,9 +1910,9 @@ export function StudentPortal({
         notices={popupNotices}
         onDismissCurrent={() => setPopupNotices((prev) => prev.slice(1))}
         onDismissAll={() => setPopupNotices([])}
-        onViewAssessments={() => setActiveTab('assessments')}
-        onViewDemos={() => setActiveTab('demos')}
-        onViewMocks={() => setActiveTab('mocks')}
+        onViewAssessments={() => openProfileSection('assessments')}
+        onViewDemos={() => openProfileSection('demos')}
+        onViewMocks={() => openProfileSection('mocks')}
       />
     </main>
   );

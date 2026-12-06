@@ -9,6 +9,8 @@ import type {
 export const ACADEMY_IMAGES = {
   logo: '/src/assets/images/skill_blog_logo_1796550595687.jpg',
   ambientBg: '/src/assets/images/academy_pro_backdrop_1796541758299.jpg',
+  studentDashboardBg: '/src/assets/images/student_dashboard_backdrop_1796585128722.jpg',
+  studentPortalBg: '/src/assets/images/student_portal_backdrop_1796585005253.jpg',
   hero: '/src/assets/images/hero_coding_academy_1796483104959.jpg',
   softwareTrack: '/src/assets/images/track_software_code_1796483106582.jpg',
   schoolTuition: '/src/assets/images/track_school_tuition_1796483106805.jpg',

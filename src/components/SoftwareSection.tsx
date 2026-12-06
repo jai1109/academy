@@ -63,7 +63,7 @@ export function SoftwareSection({ onSelectCourse }: SoftwareSectionProps) {
 
   return (
     <section id="programming" className="bg-transparent border-b border-white/45 py-16 lg:py-20">
-      <div className="mx-auto max-w-6xl px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between mb-10">
           <div className="max-w-xl space-y-2.5">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
@@ -103,7 +103,7 @@ export function SoftwareSection({ onSelectCourse }: SoftwareSectionProps) {
         </div>
 
         {/* Clean scannable course grid */}
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {visibleCourses.map((course) => {
             const styles = ACCENT_STYLES[course.accent];
             const isExpanded = expandedId === course.id;

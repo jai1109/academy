@@ -83,11 +83,11 @@ async function verifyFirebaseIdToken(
     );
     if (!response.ok) return null;
     const data = (await response.json()) as {
-      users?: Array<{ localId?: string; email?: string }>;
+      users?: Array<{ localId?: string; email?: string; phoneNumber?: string }>;
     };
     const user = data.users?.[0];
-    if (!user?.localId || !user?.email) return null;
-    return { uid: user.localId, email: user.email };
+    if (!user?.localId || (!user?.email && !user?.phoneNumber)) return null;
+    return { uid: user.localId, email: user.email ?? '' };
   } catch {
     return null;
   }
@@ -311,8 +311,8 @@ async function startServer() {
       enrollmentId,
       studentName,
       guardianName,
-      // Always use the server-verified Firebase account email
-      contactEmail: verifiedUser.email,
+      // Use the server-verified Firebase account email (or phone-OTP label when email is absent)
+      contactEmail: verifiedUser.email || 'Phone OTP verified (no email)',
       contactPhone,
       trackLabel:
         trackType === 'school_tuition' ? 'School Coaching (Classes 1–10)' : 'Software Training',

@@ -14,7 +14,7 @@ const INITIAL_ACCENTS = {
 export function MentorsSection({ onEnrollClick }: MentorsSectionProps) {
   return (
     <section id="mentors" className="bg-transparent py-16 lg:py-20">
-      <div className="mx-auto max-w-6xl px-6 lg:px-8 space-y-12">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 space-y-12">
         <div className="max-w-xl space-y-2.5">
           <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
             03. Mentors &amp; Outcomes

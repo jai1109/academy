@@ -1,18 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  CheckCircle2,
   Code2,
+  KeyRound,
   Lock,
   Phone,
+  RefreshCw,
   ShieldCheck,
   User,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ACADEMY_IMAGES, PHONE_REGEX } from '../data/catalog';
+import { ACADEMY_IMAGES } from '../data/catalog';
+import { COUNTRY_DIAL_OPTIONS, parseAndValidatePhone } from '../utils/phoneAuth';
 import type { TrackType } from '../types/academy';
 
 export type LoginStep = 'choose_track' | 'student_login' | 'admin_login';
@@ -23,6 +27,7 @@ export interface LoginCompletionPayload {
   name: string;
   phone: string;
   authenticatedWithGoogle: boolean;
+  authenticatedWithPhone?: boolean;
 }
 
 interface LoginModalProps {
@@ -46,91 +51,206 @@ export function LoginModal({
   onClose,
   onSuccess,
 }: LoginModalProps) {
-  const { signInWithGoogle, signingIn, authError, clearAuthError } = useAuth();
+  const {
+    signInWithGoogle,
+    sendPhoneOtp,
+    verifyPhoneOtp,
+    resetPhoneOtp,
+    signingIn,
+    authError,
+    clearAuthError,
+  } = useAuth();
   const [step, setStep] = useState<LoginStep>(initialStep);
   const [selectedTrack, setSelectedTrack] = useState<TrackType>(initialTrack);
   const [name, setName] = useState(initialName);
+  const [countryCode, setCountryCode] = useState('+91');
   const [phone, setPhone] = useState(initialPhone);
+  const [otpStage, setOtpStage] = useState<'input' | 'verify'>('input');
+  const [sentPhoneE164, setSentPhoneE164] = useState('');
+  const [sentPhoneDisplay, setSentPhoneDisplay] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [resendSeconds, setResendSeconds] = useState(0);
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const recaptchaRef = useRef<HTMLDivElement | null>(null);
+  const otpInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      resetPhoneOtp();
+      return;
+    }
     setStep(initialStep);
     setSelectedTrack(initialTrack);
     setName(initialName);
     setPhone(initialPhone);
+    setOtpStage('input');
+    setSentPhoneE164('');
+    setSentPhoneDisplay('');
+    setOtpCode('');
+    setResendSeconds(0);
     setFormError(null);
+    setInfoMessage(null);
     clearAuthError();
-  }, [open, initialStep, initialTrack, initialName, initialPhone, clearAuthError]);
+  }, [open, initialStep, initialTrack, initialName, initialPhone, clearAuthError, resetPhoneOtp]);
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendSeconds]);
+
+  useEffect(() => {
+    if (otpStage === 'verify') {
+      window.setTimeout(() => otpInputRef.current?.focus(), 60);
+    }
+  }, [otpStage]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        resetPhoneOtp();
         clearAuthError();
         onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, clearAuthError]);
+  }, [open, onClose, clearAuthError, resetPhoneOtp]);
 
   if (!open) return null;
 
-  const validateFields = (): { cleanName: string; cleanPhone: string } | null => {
-    const cleanName = name.trim().slice(0, 80);
-    const cleanPhone = phone.trim().slice(0, 24);
-    if (cleanName.length < 2) {
-      setFormError('Please enter your full name (at least 2 characters).');
-      return null;
-    }
-    if (!PHONE_REGEX.test(cleanPhone)) {
-      setFormError('Please enter a valid phone number (7–24 digits).');
-      return null;
-    }
-    setFormError(null);
-    return { cleanName, cleanPhone };
+  const selectedPreset =
+    COUNTRY_DIAL_OPTIONS.find((opt) => opt.code === countryCode) ?? COUNTRY_DIAL_OPTIONS[0];
+
+  const handleClose = () => {
+    resetPhoneOtp();
+    clearAuthError();
+    onClose();
   };
 
   const handleTrackPick = (track: TrackType) => {
     setSelectedTrack(track);
+    setOtpStage('input');
+    setOtpCode('');
     setFormError(null);
+    setInfoMessage(null);
     clearAuthError();
     setStep('student_login');
   };
 
-  const handleNamePhoneSubmit = (e: React.FormEvent) => {
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setFormError(null);
+    setInfoMessage(null);
+    clearAuthError();
+
+    const cleanName = name.trim().slice(0, 80);
+    if (cleanName.length < 2) {
+      setFormError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+
+    const parsed = parseAndValidatePhone(phone, countryCode);
+    if (!parsed.valid) {
+      setFormError(parsed.error || 'Please enter a valid mobile number.');
+      return;
+    }
+
+    const container = recaptchaRef.current;
+    if (!container) {
+      setFormError('Verification widget is not ready yet. Please try again.');
+      return;
+    }
+
+    setSendingOtp(true);
+    try {
+      const res = await sendPhoneOtp(parsed.e164, container);
+      if (res.ok) {
+        setSentPhoneE164(parsed.e164);
+        setSentPhoneDisplay(parsed.display);
+        setOtpCode('');
+        setOtpStage('verify');
+        setResendSeconds(45);
+        setInfoMessage(`6-digit OTP sent via SMS to ${parsed.display}.`);
+      }
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    const valid = validateFields();
-    if (!valid) return;
-    onSuccess({
-      role: 'student',
-      track: selectedTrack,
-      name: valid.cleanName,
-      phone: valid.cleanPhone,
-      authenticatedWithGoogle: false,
-    });
+    setFormError(null);
+    clearAuthError();
+
+    const cleanDigits = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanDigits.length !== 6) {
+      setFormError('Please enter the 6-digit OTP sent to your phone.');
+      return;
+    }
+
+    const cleanName = name.trim().slice(0, 80);
+    setVerifyingOtp(true);
+    try {
+      const res = await verifyPhoneOtp(cleanDigits, {
+        displayName: cleanName.length >= 2 ? cleanName : undefined,
+        phone: sentPhoneE164,
+      });
+      if (res.ok) {
+        onSuccess({
+          role: 'student',
+          track: selectedTrack,
+          name: cleanName,
+          phone: sentPhoneE164,
+          authenticatedWithGoogle: false,
+          authenticatedWithPhone: true,
+        });
+      }
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
+
+  const handleChangeNumber = () => {
+    resetPhoneOtp();
+    clearAuthError();
+    setFormError(null);
+    setInfoMessage(null);
+    setOtpCode('');
+    setOtpStage('input');
+    setResendSeconds(0);
   };
 
   const handleStudentGoogleSignIn = async () => {
     setFormError(null);
+    setInfoMessage(null);
     const cleanName = name.trim().slice(0, 80);
-    const cleanPhone = phone.trim().slice(0, 24);
-    if (cleanPhone.length > 0 && !PHONE_REGEX.test(cleanPhone)) {
-      setFormError('Please enter a valid phone number (7–24 digits) or clear the field.');
-      return;
+    let optionalPhone = '';
+    if (phone.trim().length > 0) {
+      const parsed = parseAndValidatePhone(phone, countryCode);
+      if (!parsed.valid) {
+        setFormError(parsed.error || 'Enter a valid phone number or clear the phone field.');
+        return;
+      }
+      optionalPhone = parsed.e164;
     }
 
     const result = await signInWithGoogle({
       displayName: cleanName.length >= 2 ? cleanName : undefined,
-      phone: cleanPhone.length >= 7 ? cleanPhone : undefined,
+      phone: optionalPhone || undefined,
     });
     if (result.ok) {
       onSuccess({
         role: 'student',
         track: selectedTrack,
         name: cleanName,
-        phone: cleanPhone,
+        phone: optionalPhone,
         authenticatedWithGoogle: true,
       });
     }
@@ -162,8 +282,7 @@ export function LoginModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
-          clearAuthError();
-          onClose();
+          handleClose();
         }
       }}
     >
@@ -228,10 +347,7 @@ export function LoginModal({
           <button
             type="button"
             aria-label="Close dialog"
-            onClick={() => {
-              clearAuthError();
-              onClose();
-            }}
+            onClick={handleClose}
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
@@ -270,7 +386,10 @@ export function LoginModal({
               ? 'Choose a program to continue to login.'
               : isAdminMode
                 ? 'Restricted login for academy administrators only.'
-                : contextMessage || 'Enter your name and phone number to get started.'}
+                : otpStage === 'verify'
+                  ? `Enter the 6-digit verification code sent to ${sentPhoneDisplay}.`
+                  : contextMessage ||
+                    'Verify your phone number with an SMS OTP or continue with Google.'}
           </p>
         </div>
 
@@ -345,13 +464,13 @@ export function LoginModal({
           </div>
         )}
 
-        {/* STEP 2A: Student / Parent Login */}
-        {step === 'student_login' && (
-          <form onSubmit={handleNamePhoneSubmit} className="space-y-4">
+        {/* STEP 2A: Student / Parent Login (Phone OTP + Google) */}
+        {step === 'student_login' && otpStage === 'input' && (
+          <form onSubmit={(e) => void handleSendOtp(e)} className="space-y-4">
             {activeError && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+                className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 leading-relaxed"
               >
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <span>{activeError}</span>
@@ -381,35 +500,63 @@ export function LoginModal({
 
             <div className="space-y-1.5">
               <label htmlFor="login-phone" className="block text-xs font-medium text-slate-700">
-                Phone Number *
+                Mobile Number *
               </label>
-              <div className="relative">
-                <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="login-phone"
-                  type="tel"
-                  required
-                  minLength={7}
-                  maxLength={24}
-                  autoComplete="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 98765 43210"
-                  className="w-full rounded-lg border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none focus:ring-1 focus:ring-sky-600 font-[family-name:var(--font-mono)]"
-                />
+              <div className="flex gap-2">
+                <select
+                  aria-label="Country calling code"
+                  value={countryCode}
+                  onChange={(e) => setCountryCode(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-2.5 text-xs font-semibold text-slate-800 focus:border-sky-600 focus:outline-none focus:ring-1 focus:ring-sky-600 shrink-0"
+                >
+                  {COUNTRY_DIAL_OPTIONS.map((opt) => (
+                    <option key={opt.iso} value={opt.code}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="relative flex-1">
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="login-phone"
+                    type="tel"
+                    inputMode="tel"
+                    required
+                    maxLength={24}
+                    autoComplete="tel-national"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder={selectedPreset.placeholder}
+                    className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none focus:ring-1 focus:ring-sky-600 font-[family-name:var(--font-mono)]"
+                  />
+                </div>
               </div>
+              <p className="text-[11px] text-slate-500">
+                We&apos;ll send a 6-digit one-time verification code via SMS. You can also enter a
+                full international number starting with <span className="font-mono">+</span>.
+              </p>
             </div>
 
             <button
               type="submit"
-              className={`w-full inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white transition-colors ${
+              disabled={signingIn || sendingOtp}
+              className={`w-full inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60 disabled:cursor-not-allowed transition-colors ${
                 isSchool
                   ? 'bg-emerald-600 hover:bg-emerald-700'
                   : 'bg-sky-600 hover:bg-sky-700'
               }`}
             >
-              Continue to {isSchool ? 'School Coaching' : 'Software Training'}
-              <ArrowRight className="w-4 h-4" />
+              {sendingOtp ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  Sending OTP…
+                </>
+              ) : (
+                <>
+                  Send OTP to Phone
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
 
             <div className="relative flex items-center py-0.5">
@@ -420,7 +567,7 @@ export function LoginModal({
 
             <button
               type="button"
-              disabled={signingIn}
+              disabled={signingIn || sendingOtp}
               onClick={handleStudentGoogleSignIn}
               className="w-full flex items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
             >
@@ -442,8 +589,101 @@ export function LoginModal({
                   d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
                 />
               </svg>
-              <span>{signingIn ? 'Opening Google Sign-In…' : 'Continue with Google'}</span>
+              <span>
+                {signingIn && !sendingOtp ? 'Opening Google Sign-In…' : 'Continue with Google'}
+              </span>
             </button>
+          </form>
+        )}
+
+        {/* STEP 2A-ii: Enter 6-Digit SMS OTP */}
+        {step === 'student_login' && otpStage === 'verify' && (
+          <form onSubmit={(e) => void handleVerifyOtp(e)} className="space-y-4">
+            {infoMessage && !activeError && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{infoMessage}</span>
+              </div>
+            )}
+
+            {activeError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 leading-relaxed"
+              >
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{activeError}</span>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="login-otp" className="block text-xs font-medium text-slate-700">
+                  6-Digit Verification Code *
+                </label>
+                <button
+                  type="button"
+                  onClick={handleChangeNumber}
+                  className="text-xs font-medium text-sky-700 hover:text-sky-900 hover:underline"
+                >
+                  Change number
+                </button>
+              </div>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={otpInputRef}
+                  id="login-otp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="• • • • • •"
+                  className="w-full rounded-lg border border-slate-300 bg-white pl-10 pr-4 py-3 text-center text-lg tracking-[0.45em] font-bold text-slate-900 placeholder:tracking-[0.25em] placeholder:font-normal placeholder:text-slate-300 focus:border-sky-600 focus:outline-none focus:ring-1 focus:ring-sky-600 font-[family-name:var(--font-mono)]"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={verifyingOtp || sendingOtp || otpCode.length !== 6}
+              className={`w-full inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60 disabled:cursor-not-allowed transition-colors ${
+                isSchool
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-sky-600 hover:bg-sky-700'
+              }`}
+            >
+              {verifyingOtp ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  Verifying OTP…
+                </>
+              ) : (
+                <>
+                  Verify &amp; Sign In
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+
+            <div className="flex items-center justify-between pt-1 text-xs text-slate-500">
+              <span>Didn&apos;t receive the SMS?</span>
+              <button
+                type="button"
+                disabled={resendSeconds > 0 || sendingOtp || verifyingOtp}
+                onClick={() => void handleSendOtp()}
+                className="font-semibold text-sky-700 hover:text-sky-900 disabled:text-slate-400 disabled:cursor-not-allowed"
+              >
+                {sendingOtp
+                  ? 'Resending…'
+                  : resendSeconds > 0
+                    ? `Resend in ${resendSeconds}s`
+                    : 'Resend OTP'}
+              </button>
+            </div>
           </form>
         )}
 
@@ -478,6 +718,9 @@ export function LoginModal({
             </button>
           </div>
         )}
+
+        {/* Persistent invisible reCAPTCHA mount point for Firebase Phone OTP */}
+        <div ref={recaptchaRef} id="firebase-phone-recaptcha-container" />
 
         <div className="flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
           <ShieldCheck

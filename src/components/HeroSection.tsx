@@ -13,7 +13,7 @@ export function HeroSection({
 }: HeroSectionProps) {
   return (
     <section id="top" className="bg-transparent border-b border-white/45">
-      <div className="mx-auto max-w-6xl px-6 py-14 lg:px-8 lg:py-20">
+      <div className="w-full px-4 sm:px-6 py-14 lg:px-10 xl:px-12 lg:py-20">
         {/* Clean 2-column split */}
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-stretch">
           <div className="flex flex-col justify-center gap-6 lg:col-span-6 lg:pr-4">
@@ -26,7 +26,7 @@ export function HeroSection({
               <span className="text-sky-700">Class 1 to 10.</span>
             </h1>
 
-            <p className="max-w-lg text-base leading-relaxed text-slate-800">
+            <p className="max-w-2xl text-base leading-relaxed text-slate-800">
               Practical programming batches in Python, Java, C++, and React alongside focused
               CBSE, ICSE, and State Board tuitions. Small batches, personal attention, and
               flexible negotiable fees.
@@ -53,7 +53,7 @@ export function HeroSection({
           </div>
 
           <div className="lg:col-span-6">
-            <div className="h-72 sm:h-96 lg:h-full lg:min-h-[380px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
+            <div className="h-72 sm:h-96 lg:h-full lg:min-h-[400px] xl:min-h-[450px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
               <ResilientImage
                 src={ACADEMY_IMAGES.hero}
                 alt="Students collaborating on software programming laptops inside the Skill Blog Academy studio"

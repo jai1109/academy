@@ -12,8 +12,18 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
+    function isEmailVerified() {
       return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPhoneVerified() {
+      return isSignedIn()
+        && request.auth.token.phone_number is string
+        && request.auth.token.phone_number.size() >= 7;
+    }
+
+    function isVerified() {
+      return isEmailVerified() || isPhoneVerified();
     }
 
     function incoming() {
@@ -44,7 +54,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && (
+      return isEmailVerified() && (
         isPrimaryAdmin() ||
         (request.auth.token.email is string &&
           exists(/databases/$(database)/documents/admin_emails/$(request.auth.token.email.lower()))) ||
@@ -94,7 +104,7 @@ service cloud.firestore {
         && data.displayName is string
         && data.displayName.size() >= 2 && data.displayName.size() <= 80
         && data.email is string
-        && data.email.size() >= 5 && data.email.size() <= 160
+        && (data.email == '' || (data.email.size() >= 5 && data.email.size() <= 160))
         && data.phone is string
         && data.phone.size() <= 24
         && data.phone.matches('^$|^[0-9+\\-\\s()]{7,24}$')
@@ -135,7 +145,7 @@ service cloud.firestore {
         && data.guardianName is string
         && data.guardianName.size() <= 80
         && data.contactEmail is string
-        && data.contactEmail.size() >= 5 && data.contactEmail.size() <= 160
+        && (data.contactEmail == '' || (data.contactEmail.size() >= 5 && data.contactEmail.size() <= 160))
         && data.contactPhone is string
         && data.contactPhone.size() >= 7 && data.contactPhone.size() <= 24
         && data.contactPhone.matches('^[0-9+\\-\\s()]{7,24}$')
@@ -227,8 +237,14 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == request.auth.uid
-        && request.auth.token.email is string
-        && incoming().email.lower() == request.auth.token.email.lower()
+        && (
+          (isEmailVerified()
+            && request.auth.token.email is string
+            && incoming().email.lower() == request.auth.token.email.lower()) ||
+          (isPhoneVerified()
+            && incoming().email == ''
+            && incoming().phone == request.auth.token.phone_number)
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -437,7 +453,7 @@ service cloud.firestore {
         && data.contactPhone.size() >= 7 && data.contactPhone.size() <= 24
         && data.contactPhone.matches('^[0-9+\\-\\s()]{7,24}$')
         && data.contactEmail is string
-        && data.contactEmail.size() >= 5 && data.contactEmail.size() <= 160
+        && (data.contactEmail == '' || (data.contactEmail.size() >= 5 && data.contactEmail.size() <= 160))
         && data.programTitle is string
         && data.programTitle.size() >= 2 && data.programTitle.size() <= 120
         && data.trackType is string

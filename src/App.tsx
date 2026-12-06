@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -21,6 +21,7 @@ import {
 import { EnrollmentModal } from './components/EnrollmentModal';
 import { StudentPortal } from './components/StudentPortal';
 import { AdminPortal } from './components/AdminPortal';
+import { WelcomePage } from './components/WelcomePage';
 import { ACADEMY_IMAGES } from './data/catalog';
 import type { Enrollment, EnrollmentPrefill, TrackType } from './types/academy';
 
@@ -32,7 +33,10 @@ interface GuestSession {
 
 function AcademyShell() {
   const { user, authReady, isAdmin } = useAuth();
-  const [activePage, setActivePage] = useState<ActivePage>('home');
+  const [activePage, setActivePage] = useState<ActivePage>('welcome');
+  const [studentPortalView, setStudentPortalView] = useState<'dashboard' | 'profile_hub'>(
+    'dashboard'
+  );
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginStep, setLoginStep] = useState<LoginStep>('choose_track');
   const [preferredTrack, setPreferredTrack] = useState<TrackType>('software_training');
@@ -41,7 +45,6 @@ function AcademyShell() {
     'student_portal' | 'admin_portal' | 'enroll' | 'browse'
   >('browse');
   const [guestSession, setGuestSession] = useState<GuestSession | null>(null);
-  const promptedOnArrival = useRef(false);
 
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [enrollPrefill, setEnrollPrefill] = useState<EnrollmentPrefill | null>(null);
@@ -64,17 +67,7 @@ function AcademyShell() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Show the School Coaching vs Software Training prompt right when the website opens
-  useEffect(() => {
-    if (!authReady || promptedOnArrival.current) return;
-    promptedOnArrival.current = true;
-    if (!user) {
-      setLoginStep('choose_track');
-      setLoginMessage(null);
-      setPendingAction('browse');
-      setLoginOpen(true);
-    }
-  }, [authReady, user]);
+  // Dedicated Welcome Page serves as the initial entry experience (no auto-modal overlay)
 
   // Protect admin_portal route if session changes to non-admin
   useEffect(() => {
@@ -83,6 +76,11 @@ function AcademyShell() {
     }
   }, [activePage, authReady, user, isAdmin]);
 
+  const openWelcome = useCallback(() => {
+    setActivePage('welcome');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const navigateHome = useCallback((hash?: string) => {
     setActivePage('home');
     if (!hash || hash === '#top') {
@@ -90,12 +88,22 @@ function AcademyShell() {
       return;
     }
     window.requestAnimationFrame(() => {
-      const target = document.querySelector(hash);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      window.requestAnimationFrame(() => {
+        const target = document.querySelector(hash);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
     });
   }, []);
+
+  const handleWelcomeSelectTrack = useCallback(
+    (track: TrackType) => {
+      setPreferredTrack(track);
+      navigateHome(track === 'school_tuition' ? '#tuitions' : '#programming');
+    },
+    [navigateHome]
+  );
 
   const openLogin = useCallback(
     (
@@ -114,7 +122,7 @@ function AcademyShell() {
   const openStudentPortal = useCallback(() => {
     if (!user) {
       openLogin(
-        'Sign in with Google to view your saved enrollments and assessments.',
+        'Sign in with Phone OTP or Google to view your saved enrollments and assessments.',
         'student_portal',
         'student_login'
       );
@@ -167,7 +175,7 @@ function AcademyShell() {
         });
       }
 
-      if (payload.authenticatedWithGoogle) {
+      if (payload.authenticatedWithGoogle || payload.authenticatedWithPhone) {
         if (pendingAction === 'enroll') {
           setEnrollOpen(true);
         } else if (pendingAction === 'student_portal') {
@@ -207,41 +215,72 @@ function AcademyShell() {
 
   return (
     <div className="relative isolate min-h-screen bg-transparent text-slate-900 flex flex-col">
-      {/* Fixed blurred ambient education background */}
+      {/* Fixed blurred ambient background: distinct imagery for Home/Welcome, Student Dashboard, and Profile & Activity */}
       <div
         aria-hidden="true"
         className="fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none"
       >
         <img
-          src={ACADEMY_IMAGES.ambientBg}
+          src={
+            activePage === 'student_portal' && user
+              ? studentPortalView === 'profile_hub'
+                ? ACADEMY_IMAGES.studentPortalBg
+                : ACADEMY_IMAGES.studentDashboardBg
+              : ACADEMY_IMAGES.ambientBg
+          }
           alt=""
           referrerPolicy="no-referrer"
-          className="h-full w-full object-cover object-center scale-105 blur-[6px] opacity-90"
+          className={`h-full w-full object-cover object-center scale-105 transition-opacity duration-300 ${
+            activePage === 'student_portal' && user
+              ? 'blur-[8px] opacity-92'
+              : 'blur-[6px] opacity-90'
+          }`}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-white/58 via-white/48 to-slate-100/60" />
+        <div
+          className={`absolute inset-0 bg-gradient-to-b ${
+            activePage === 'student_portal' && user
+              ? studentPortalView === 'profile_hub'
+                ? 'from-sky-50/62 via-white/54 to-emerald-50/58'
+                : 'from-slate-100/58 via-white/52 to-amber-50/50'
+              : 'from-white/58 via-white/48 to-slate-100/60'
+          }`}
+        />
       </div>
 
-      <Navbar
-        activePage={activePage}
-        guestName={guestSession?.name ?? null}
-        onNavigateHome={navigateHome}
-        onOpenStudentPortal={openStudentPortal}
-        onOpenAdminPortal={openAdminPortal}
-        onOpenLogin={() => openLogin(undefined, 'student_portal', 'choose_track')}
-        onOpenEnroll={() => openEnrollModal()}
-      />
-
-      {activePage === 'admin_portal' && user && isAdmin ? (
-        <AdminPortal onBackHome={() => navigateHome('#top')} onNotify={notify} />
-      ) : activePage === 'student_portal' && user ? (
-        <StudentPortal
-          onBackHome={() => navigateHome('#top')}
-          onNewEnrollment={() => openEnrollModal()}
-          onEditEnrollment={handleEditEnrollment}
-          onNotify={notify}
+      {activePage === 'welcome' ? (
+        <WelcomePage
+          onSelectTrack={handleWelcomeSelectTrack}
+          onExploreHome={() => navigateHome('#top')}
+          onOpenStudentLogin={() => openLogin(undefined, 'student_portal', 'student_login')}
+          onOpenAdminLogin={() => openLogin(undefined, 'admin_portal', 'admin_login')}
+          onOpenStudentPortal={openStudentPortal}
+          onOpenAdminPortal={openAdminPortal}
         />
       ) : (
-        <main className="flex-1">
+        <>
+          <Navbar
+            activePage={activePage}
+            guestName={guestSession?.name ?? null}
+            onOpenWelcome={openWelcome}
+            onNavigateHome={navigateHome}
+            onOpenStudentPortal={openStudentPortal}
+            onOpenAdminPortal={openAdminPortal}
+            onOpenLogin={() => openLogin(undefined, 'student_portal', 'choose_track')}
+            onOpenEnroll={() => openEnrollModal()}
+          />
+
+          {activePage === 'admin_portal' && user && isAdmin ? (
+            <AdminPortal onBackHome={() => navigateHome('#top')} onNotify={notify} />
+          ) : activePage === 'student_portal' && user ? (
+            <StudentPortal
+              onBackHome={() => navigateHome('#top')}
+              onNewEnrollment={() => openEnrollModal()}
+              onEditEnrollment={handleEditEnrollment}
+              onNotify={notify}
+              onViewChange={setStudentPortalView}
+            />
+          ) : (
+            <main className="flex-1">
           <HeroSection
             onEnrollClick={() => openEnrollModal()}
             onExploreProgramming={() => navigateHome('#programming')}
@@ -252,12 +291,14 @@ function AcademyShell() {
         </main>
       )}
 
-      <Footer
-        onNavigateHome={navigateHome}
-        onOpenEnroll={() => openEnrollModal()}
-        onOpenLogin={() => openLogin(undefined, 'student_portal', 'student_login')}
-        onOpenAdminLogin={() => openLogin(undefined, 'admin_portal', 'admin_login')}
-      />
+          <Footer
+            onNavigateHome={navigateHome}
+            onOpenEnroll={() => openEnrollModal()}
+            onOpenLogin={() => openLogin(undefined, 'student_portal', 'student_login')}
+            onOpenAdminLogin={() => openLogin(undefined, 'admin_portal', 'admin_login')}
+          />
+        </>
+      )}
 
       <LoginModal
         open={loginOpen}

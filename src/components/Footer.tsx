@@ -15,7 +15,7 @@ export function Footer({
 }: FooterProps) {
   return (
     <footer className="border-t border-slate-200/70 bg-white/70 backdrop-blur-md">
-      <div className="mx-auto max-w-6xl px-6 py-10 lg:px-8">
+      <div className="w-full px-4 sm:px-6 py-10 lg:px-10 xl:px-12">
         <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
           <div>
             <p className="inline-flex items-center gap-2 font-[family-name:var(--font-display)] text-base font-bold tracking-tight text-slate-900">

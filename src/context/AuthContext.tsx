@@ -1,8 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut as firebaseSignOut,
+  updateProfile,
+  type ConfirmationResult,
   type User,
 } from 'firebase/auth';
 import {
@@ -22,6 +26,7 @@ import {
 } from '../firebase';
 import { BOOTSTRAPPED_ADMIN_EMAIL, OPTIONAL_PHONE_REGEX } from '../data/catalog';
 import { clearGoogleMeetAccessToken } from '../utils/googleMeetApi';
+import { getFriendlyPhoneAuthError } from '../utils/phoneAuth';
 import type { UserProfile } from '../types/academy';
 
 export interface PendingProfileDetails {
@@ -41,6 +46,15 @@ interface AuthContextValue {
     details?: PendingProfileDetails,
     options?: { requireAdmin?: boolean }
   ) => Promise<{ ok: boolean; isAdmin: boolean }>;
+  sendPhoneOtp: (
+    e164Phone: string,
+    recaptchaContainer: HTMLElement
+  ) => Promise<{ ok: boolean; error?: string }>;
+  verifyPhoneOtp: (
+    otpCode: string,
+    details?: PendingProfileDetails
+  ) => Promise<{ ok: boolean; error?: string }>;
+  resetPhoneOtp: () => void;
   signOut: () => Promise<void>;
   updateProfileDetails: (displayName: string, phone: string) => Promise<void>;
   ensureUserProfileDoc: (targetUser?: User, details?: PendingProfileDetails) => Promise<void>;
@@ -118,19 +132,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const verifyingAdminRef = useRef(false);
   // Prevent overlapping Google sign-in popups from rapid double-clicks
   const popupInFlightRef = useRef(false);
+  // Active Firebase Phone OTP verification state (in-memory only)
+  const recaptchaVerifierRef = useRef<RecaptchaVerifier | null>(null);
+  const phoneConfirmationRef = useRef<ConfirmationResult | null>(null);
 
   const ensureUserProfileDoc = useCallback(
     async (targetUser?: User, details?: PendingProfileDetails): Promise<void> => {
       const activeUser = targetUser ?? auth.currentUser;
-      const activeEmail = activeUser?.email;
-      if (!activeUser || !activeEmail) return;
+      if (!activeUser) return;
+
+      const activeEmail = activeUser.email?.trim() || '';
+      const activePhone = activeUser.phoneNumber?.trim() || '';
+      const hasVerifiedIdentity = Boolean(
+        (activeEmail && activeUser.emailVerified) || activePhone.length >= 7
+      );
+      if (!hasVerifiedIdentity) return;
 
       const runSync = async () => {
         // Bail out if user signed out (e.g., rejected non-admin attempt) before this queued sync ran
         if (!auth.currentUser || auth.currentUser.uid !== activeUser.uid) return;
 
         const cleanInputName = details?.displayName?.trim().slice(0, 80) || '';
-        const cleanInputPhone = details?.phone?.trim().slice(0, 24) || '';
+        const cleanInputPhone = details?.phone?.trim().slice(0, 24) || activePhone.slice(0, 24);
         const validPhone = OPTIONAL_PHONE_REGEX.test(cleanInputPhone) ? cleanInputPhone : '';
 
         const profilePath = `users/${activeUser.uid}`;
@@ -144,7 +167,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const nextPhone = validPhone.length >= 7 ? validPhone : existing.phone;
 
             if (
-              activeUser.emailVerified &&
               existing.role === 'student' &&
               (nextName !== existing.displayName || nextPhone !== existing.phone)
             ) {
@@ -157,15 +179,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             } else {
               setProfile(existing);
             }
-          } else if (activeUser.emailVerified) {
+          } else {
             const newDoc = {
               uid: activeUser.uid,
               displayName: sanitizeName(
                 cleanInputName.length >= 2 ? cleanInputName : activeUser.displayName,
-                activeEmail
+                activeEmail || null
               ),
               email: activeEmail.slice(0, 160),
-              phone: validPhone,
+              phone: activePhone ? activePhone.slice(0, 24) : validPhone,
               role: 'student' as const,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
@@ -369,13 +391,137 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [checkAdminStatus, ensureUserProfileDoc]
   );
 
+  const clearRecaptcha = useCallback(() => {
+    if (recaptchaVerifierRef.current) {
+      try {
+        recaptchaVerifierRef.current.clear();
+      } catch {
+        // Ignore if widget was already removed from DOM
+      }
+      recaptchaVerifierRef.current = null;
+    }
+  }, []);
+
+  const resetPhoneOtp = useCallback(() => {
+    phoneConfirmationRef.current = null;
+    clearRecaptcha();
+  }, [clearRecaptcha]);
+
+  const sendPhoneOtp = useCallback(
+    async (
+      e164Phone: string,
+      recaptchaContainer: HTMLElement
+    ): Promise<{ ok: boolean; error?: string }> => {
+      setSigningIn(true);
+      setAuthError(null);
+      clearRecaptcha();
+      recaptchaContainer.innerHTML = '';
+
+      try {
+        auth.useDeviceLanguage();
+        const verifier = new RecaptchaVerifier(auth, recaptchaContainer, {
+          size: 'invisible',
+          'expired-callback': () => {
+            clearRecaptcha();
+          },
+        });
+        recaptchaVerifierRef.current = verifier;
+        await verifier.render();
+        const confirmation = await signInWithPhoneNumber(auth, e164Phone, verifier);
+        phoneConfirmationRef.current = confirmation;
+        return { ok: true };
+      } catch (err) {
+        clearRecaptcha();
+        phoneConfirmationRef.current = null;
+        const friendly = getFriendlyPhoneAuthError(err);
+        setAuthError(friendly);
+        return { ok: false, error: friendly };
+      } finally {
+        setSigningIn(false);
+      }
+    },
+    [clearRecaptcha]
+  );
+
+  const verifyPhoneOtp = useCallback(
+    async (
+      otpCode: string,
+      details?: PendingProfileDetails
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const confirmation = phoneConfirmationRef.current;
+      if (!confirmation) {
+        const msg = 'Your OTP session expired. Please request a new verification code.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+
+      const cleanCode = otpCode.replace(/\D/g, '');
+      if (cleanCode.length !== 6) {
+        const msg = 'Please enter the 6-digit OTP sent to your phone.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+
+      setSigningIn(true);
+      setAuthError(null);
+      try {
+        const credential = await confirmation.confirm(cleanCode);
+        const signedInUser = credential.user;
+        const cleanName = details?.displayName?.trim().slice(0, 80) || '';
+        if (cleanName.length >= 2 && !signedInUser.displayName) {
+          try {
+            await updateProfile(signedInUser, { displayName: cleanName });
+          } catch {
+            // Non-blocking
+          }
+        }
+
+        phoneConfirmationRef.current = null;
+        clearRecaptcha();
+        setUser(signedInUser);
+        setIsAdmin(false);
+        setAuthReady(true);
+
+        try {
+          await ensureUserProfileDoc(signedInUser, {
+            displayName: cleanName.length >= 2 ? cleanName : undefined,
+            phone: signedInUser.phoneNumber || details?.phone,
+          });
+        } catch (profileErr) {
+          console.warn('Signed in with Phone OTP, profile sync will retry:', profileErr);
+          setProfile((prev) =>
+            prev ?? {
+              uid: signedInUser.uid,
+              displayName: sanitizeName(cleanName || signedInUser.displayName, null),
+              email: (signedInUser.email ?? '').slice(0, 160),
+              phone: (signedInUser.phoneNumber ?? details?.phone ?? '').slice(0, 24),
+              role: 'student',
+              createdAt: null,
+              updatedAt: null,
+            }
+          );
+        }
+
+        return { ok: true };
+      } catch (err) {
+        const friendly = getFriendlyPhoneAuthError(err);
+        setAuthError(friendly);
+        return { ok: false, error: friendly };
+      } finally {
+        setSigningIn(false);
+      }
+    },
+    [clearRecaptcha, ensureUserProfileDoc]
+  );
+
   const signOut = useCallback(async () => {
     setAuthError(null);
+    resetPhoneOtp();
     clearGoogleMeetAccessToken();
     await firebaseSignOut(auth);
     setProfile(null);
     setIsAdmin(false);
-  }, []);
+  }, [resetPhoneOtp]);
 
   const updateProfileDetails = useCallback(async (displayName: string, phone: string) => {
     const activeUser = auth.currentUser;
@@ -430,6 +576,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authError,
         clearAuthError,
         signInWithGoogle,
+        sendPhoneOtp,
+        verifyPhoneOtp,
+        resetPhoneOtp,
         signOut,
         updateProfileDetails,
         ensureUserProfileDoc,
