@@ -1,5 +1,5 @@
 {
-  "name": "ByteBridge Academy",
+  "name": "Skill Blog Academy",
   "description": "Software training in Python, Java, C++, and Web Development alongside structured Class 1–10 school tuitions with online student login and enrollment.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
