@@ -12,21 +12,21 @@ export function HeroSection({
   onExploreProgramming,
 }: HeroSectionProps) {
   return (
-    <section id="top" className="bg-white border-b border-slate-200">
+    <section id="top" className="bg-transparent border-b border-white/45">
       <div className="mx-auto max-w-6xl px-6 py-14 lg:px-8 lg:py-20">
         {/* Clean 2-column split */}
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-stretch">
           <div className="flex flex-col justify-center gap-6 lg:col-span-6 lg:pr-4">
-            <p className="text-sm font-medium text-sky-700">
+            <p className="text-sm font-semibold text-sky-800">
               Software Training &amp; School Coaching · Online &amp; In-Center
             </p>
 
-            <h1 className="text-[clamp(2.2rem,3.8vw,3.4rem)] font-bold leading-[1.1] tracking-tight text-slate-900">
+            <h1 className="text-[clamp(2.2rem,3.8vw,3.4rem)] font-bold leading-[1.1] tracking-tight text-slate-950">
               Learn coding and excel from{' '}
-              <span className="text-sky-600">Class 1 to 10.</span>
+              <span className="text-sky-700">Class 1 to 10.</span>
             </h1>
 
-            <p className="max-w-lg text-base leading-relaxed text-slate-600">
+            <p className="max-w-lg text-base leading-relaxed text-slate-800">
               Practical programming batches in Python, Java, C++, and React alongside focused
               CBSE, ICSE, and State Board tuitions. Small batches, personal attention, and
               flexible negotiable fees.
@@ -65,14 +65,14 @@ export function HeroSection({
         </div>
 
         {/* Simple full-width 4-column metric row */}
-        <div className="mt-14 grid grid-cols-2 gap-6 border-t border-slate-200 pt-10 lg:grid-cols-4">
+        <div className="mt-14 grid grid-cols-2 gap-6 rounded-2xl border border-white/65 bg-white/68 backdrop-blur-md p-6 sm:p-8 shadow-sm lg:grid-cols-4">
           {HERO_METRICS.map((item) => (
             <div key={item.label} className="space-y-1">
               <p className="font-[family-name:var(--font-mono)] text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 tabular-nums">
                 {item.value}
               </p>
               <p className="text-sm font-medium text-slate-800">{item.label}</p>
-              <p className="text-xs text-slate-500">{item.context}</p>
+              <p className="text-xs text-slate-600">{item.context}</p>
             </div>
           ))}
         </div>

@@ -13,7 +13,7 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #F8FAFC;
+    background-color: transparent;
     color: #0F172A;
   }
 

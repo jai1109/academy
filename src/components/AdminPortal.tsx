@@ -680,7 +680,7 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
 
   if (!user || !isAdmin) {
     return (
-      <main className="flex-1 bg-slate-50 flex items-center justify-center px-6 py-16">
+      <main className="flex-1 bg-transparent flex items-center justify-center px-6 py-16">
         <div className="max-w-md w-full rounded-2xl border border-rose-200 bg-white p-8 text-center space-y-4">
           <AlertCircle className="w-8 h-8 text-rose-600 mx-auto" />
           <h1 className="text-xl font-bold text-slate-900">Administrator Access Required</h1>
@@ -700,7 +700,7 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
   }
 
   return (
-    <main className="flex-1 bg-slate-50 py-10 lg:py-14">
+    <main className="flex-1 bg-transparent py-10 lg:py-14">
       <div className="mx-auto max-w-6xl px-6 lg:px-8 space-y-8">
         <div className="flex flex-col gap-5 border-b border-slate-200 pb-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-2">

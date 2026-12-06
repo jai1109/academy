@@ -8,6 +8,7 @@ import type {
 
 export const ACADEMY_IMAGES = {
   logo: '/src/assets/images/academy_brand_logo_1796491170659.jpg',
+  ambientBg: '/src/assets/images/academy_pro_backdrop_1796541758299.jpg',
   hero: '/src/assets/images/hero_coding_academy_1796483104959.jpg',
   softwareTrack: '/src/assets/images/track_software_code_1796483106582.jpg',
   schoolTuition: '/src/assets/images/track_school_tuition_1796483106805.jpg',

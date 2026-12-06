@@ -13,13 +13,13 @@ const INITIAL_ACCENTS = {
 
 export function MentorsSection({ onEnrollClick }: MentorsSectionProps) {
   return (
-    <section id="mentors" className="bg-slate-50 py-16 lg:py-20">
+    <section id="mentors" className="bg-transparent py-16 lg:py-20">
       <div className="mx-auto max-w-6xl px-6 lg:px-8 space-y-12">
         <div className="max-w-xl space-y-2.5">
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
             03. Mentors &amp; Outcomes
           </h2>
-          <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+          <p className="text-sm sm:text-base text-slate-800 leading-relaxed">
             Software batches are led by practicing engineers and Class 1–10 tuitions by dedicated
             subject teachers.
           </p>
@@ -30,7 +30,7 @@ export function MentorsSection({ onEnrollClick }: MentorsSectionProps) {
           {MENTORS.map((mentor) => (
             <article
               key={mentor.name}
-              className="rounded-2xl border border-slate-200 bg-white p-6 flex flex-col justify-between gap-4"
+              className="rounded-2xl border border-white/70 bg-white/75 backdrop-blur-md shadow-sm p-6 flex flex-col justify-between gap-4"
             >
               <div className="space-y-3">
                 <div
@@ -56,7 +56,7 @@ export function MentorsSection({ onEnrollClick }: MentorsSectionProps) {
           {TESTIMONIALS.map((item) => (
             <figure
               key={item.name}
-              className="flex flex-col justify-between gap-5 rounded-2xl border border-slate-200 bg-white p-6"
+              className="flex flex-col justify-between gap-5 rounded-2xl border border-white/70 bg-white/75 backdrop-blur-md shadow-sm p-6"
             >
               <blockquote className="text-sm sm:text-base text-slate-700 leading-relaxed">
                 “{item.quote}”
@@ -77,7 +77,7 @@ export function MentorsSection({ onEnrollClick }: MentorsSectionProps) {
         {/* Clean CTA Banner */}
         <div
           id="enroll"
-          className="rounded-2xl border border-slate-200 bg-white p-8 sm:p-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6"
+          className="rounded-2xl border border-white/70 bg-white/78 backdrop-blur-md shadow-sm p-8 sm:p-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6"
         >
           <div className="max-w-xl space-y-2">
             <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">

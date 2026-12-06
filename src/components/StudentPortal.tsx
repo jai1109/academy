@@ -141,6 +141,7 @@ export function StudentPortal({
   const [popupNotices, setPopupNotices] = useState<PortalPopupNotice[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const seenAssessRef = useRef<Record<string, AssessmentStatus>>({});
+  const seenDemosRef = useRef<Record<string, DemoRequestStatus>>({});
   const seenLoadedRef = useRef(false);
 
   const uid = user?.uid;
@@ -153,14 +154,25 @@ export function StudentPortal({
   useEffect(() => {
     if (!uid) {
       seenAssessRef.current = {};
+      seenDemosRef.current = {};
       seenLoadedRef.current = false;
       return;
     }
     try {
-      const raw = window.localStorage.getItem(`bytebridge_student_seen_${uid}`);
-      seenAssessRef.current = raw ? (JSON.parse(raw) as Record<string, AssessmentStatus>) : {};
+      const rawAssess = window.localStorage.getItem(`bytebridge_student_seen_${uid}`);
+      seenAssessRef.current = rawAssess
+        ? (JSON.parse(rawAssess) as Record<string, AssessmentStatus>)
+        : {};
     } catch {
       seenAssessRef.current = {};
+    }
+    try {
+      const rawDemos = window.localStorage.getItem(`bytebridge_student_seen_demos_${uid}`);
+      seenDemosRef.current = rawDemos
+        ? (JSON.parse(rawDemos) as Record<string, DemoRequestStatus>)
+        : {};
+    } catch {
+      seenDemosRef.current = {};
     }
     seenLoadedRef.current = true;
   }, [uid]);
@@ -173,6 +185,25 @@ export function StudentPortal({
     } catch {
       // Ignore storage quota errors
     }
+  };
+
+  const persistSeenDemos = (map: Record<string, DemoRequestStatus>) => {
+    if (!uid) return;
+    seenDemosRef.current = map;
+    try {
+      window.localStorage.setItem(`bytebridge_student_seen_demos_${uid}`, JSON.stringify(map));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const enqueuePopupNotices = (incoming: PortalPopupNotice[]) => {
+    if (incoming.length === 0) return;
+    setPopupNotices((prev) => {
+      const existingIds = new Set(prev.map((n) => n.id));
+      const unique = incoming.filter((n) => !existingIds.has(n.id));
+      return unique.length > 0 ? [...prev, ...unique] : prev;
+    });
   };
 
   useEffect(() => {
@@ -243,13 +274,22 @@ export function StudentPortal({
                   ? `Mentor feedback: ${row.remarks}`
                   : 'Your mentor has finalized your grade.',
               });
+            } else if (row.status === 'submitted' && prevStatus !== 'submitted') {
+              newlyNotified.push({
+                id: `${row.id}-submitted`,
+                kind: 'submitted',
+                heading: 'Assessment Submitted!',
+                title: row.title,
+                subtitle: `${row.programTitle} · ${row.activityType}`,
+                detail: row.studentNote
+                  ? `Your note: ${row.studentNote}`
+                  : 'Sent to the administrator for review and grading.',
+              });
             }
             prevMap[row.id] = row.status;
           }
           persistSeenAssess(prevMap);
-          if (newlyNotified.length > 0) {
-            setPopupNotices((prev) => [...prev, ...newlyNotified]);
-          }
+          enqueuePopupNotices(newlyNotified);
         }
       },
       (error) => {
@@ -275,8 +315,33 @@ export function StudentPortal({
           id: d.id,
           ...(d.data() as Omit<DemoRequest, 'id'>),
         }));
-        setMyDemoRequests(sortNewestFirst(rows));
+        const sorted = sortNewestFirst(rows);
+        setMyDemoRequests(sorted);
         setLoadingDemos(false);
+
+        if (seenLoadedRef.current) {
+          const prevMap = { ...seenDemosRef.current };
+          const newlyNotified: PortalPopupNotice[] = [];
+          for (const row of sorted) {
+            const prevStatus = prevMap[row.id];
+            if (row.status === 'scheduled' && prevStatus !== 'scheduled') {
+              newlyNotified.push({
+                id: `${row.id}-scheduled`,
+                kind: 'demo_scheduled',
+                heading: 'Demo Class Scheduled!',
+                title: row.programTitle,
+                subtitle: `${row.preferredDate} · ${row.preferredTimeSlot} · ${row.learningMode}`,
+                meetLink: row.meetingLink || undefined,
+                detail: row.adminNote
+                  ? `Academy note: ${row.adminNote}`
+                  : 'Your demo class has been confirmed. Join the Google Meet link when it is time.',
+              });
+            }
+            prevMap[row.id] = row.status;
+          }
+          persistSeenDemos(prevMap);
+          enqueuePopupNotices(newlyNotified);
+        }
       },
       (error) => {
         logFirestoreError(error, OperationType.LIST, 'demo_requests');
@@ -404,8 +469,7 @@ export function StudentPortal({
       persistSeenAssess({ ...seenAssessRef.current, [submittedItem.id]: 'submitted' });
       setSubmittingAssess(null);
       setSubmissionNote('');
-      setPopupNotices((prev) => [
-        ...prev,
+      enqueuePopupNotices([
         {
           id: `${submittedItem.id}-submitted`,
           kind: 'submitted',
@@ -452,7 +516,7 @@ export function StudentPortal({
   if (!user) return null;
 
   return (
-    <main className="flex-1 bg-slate-50 py-10 lg:py-14">
+    <main className="flex-1 bg-transparent py-10 lg:py-14">
       <div className="mx-auto max-w-6xl px-6 lg:px-8 space-y-8">
         <div className="flex flex-col gap-5 border-b border-slate-200 pb-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-2">
@@ -1428,6 +1492,7 @@ export function StudentPortal({
         onDismissCurrent={() => setPopupNotices((prev) => prev.slice(1))}
         onDismissAll={() => setPopupNotices([])}
         onViewAssessments={() => setActiveTab('assessments')}
+        onViewDemos={() => setActiveTab('demos')}
       />
     </main>
   );

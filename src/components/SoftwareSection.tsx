@@ -62,14 +62,14 @@ export function SoftwareSection({ onSelectCourse }: SoftwareSectionProps) {
   };
 
   return (
-    <section id="programming" className="bg-slate-50 border-b border-slate-200 py-16 lg:py-20">
+    <section id="programming" className="bg-transparent border-b border-white/45 py-16 lg:py-20">
       <div className="mx-auto max-w-6xl px-6 lg:px-8">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between mb-10">
           <div className="max-w-xl space-y-2.5">
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
               01. Software Training
             </h2>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+            <p className="text-sm sm:text-base text-slate-800 leading-relaxed">
               Live hands-on programming courses for school, college, and career learners with
               weekly projects and mentor feedback.
             </p>
@@ -78,7 +78,7 @@ export function SoftwareSection({ onSelectCourse }: SoftwareSectionProps) {
           <div
             role="tablist"
             aria-label="Filter software courses by level"
-            className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-white p-1 border border-slate-200 self-start lg:self-auto"
+            className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-white/75 backdrop-blur-md p-1 border border-white/70 shadow-xs self-start lg:self-auto"
           >
             {LEVEL_FILTERS.map((level) => {
               const active = selectedLevel === level;
@@ -111,7 +111,7 @@ export function SoftwareSection({ onSelectCourse }: SoftwareSectionProps) {
             return (
               <article
                 key={course.id}
-                className={`flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 transition-colors ${styles.hover}`}
+                className={`flex flex-col justify-between rounded-2xl border border-white/70 bg-white/75 backdrop-blur-md p-6 shadow-sm transition-colors ${styles.hover}`}
               >
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between gap-3">

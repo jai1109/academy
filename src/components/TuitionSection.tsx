@@ -69,14 +69,14 @@ export function TuitionSection({ onSelectTuition }: TuitionSectionProps) {
   };
 
   return (
-    <section id="tuitions" className="bg-white border-b border-slate-200 py-16 lg:py-20">
+    <section id="tuitions" className="bg-transparent border-b border-white/45 py-16 lg:py-20">
       <div className="mx-auto max-w-6xl px-6 lg:px-8">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between mb-10">
           <div className="max-w-xl space-y-2.5">
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
               02. School Coaching — Classes 1 to 10
             </h2>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+            <p className="text-sm sm:text-base text-slate-800 leading-relaxed">
               Small-group tuitions for CBSE, ICSE, and State Board students. Pick your class and
               subjects below to reserve a batch seat.
             </p>
@@ -85,7 +85,7 @@ export function TuitionSection({ onSelectTuition }: TuitionSectionProps) {
           <div
             role="tablist"
             aria-label="Select school grade band"
-            className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200 self-start lg:self-auto"
+            className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-white/75 backdrop-blur-md p-1 border border-white/70 shadow-xs self-start lg:self-auto"
           >
             {TUITION_BANDS.map((band) => {
               const active = band.id === bandId;
@@ -111,7 +111,7 @@ export function TuitionSection({ onSelectTuition }: TuitionSectionProps) {
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-stretch">
           {/* Left: Classroom image + key points */}
-          <div className="lg:col-span-5 flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden">
+          <div className="lg:col-span-5 flex flex-col justify-between rounded-2xl border border-white/70 bg-white/75 backdrop-blur-md shadow-sm overflow-hidden">
             <div className="h-56 sm:h-64 w-full">
               <ResilientImage
                 src={ACADEMY_IMAGES.schoolTuition}
@@ -141,7 +141,7 @@ export function TuitionSection({ onSelectTuition }: TuitionSectionProps) {
           </div>
 
           {/* Right: Simple Batch Builder */}
-          <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 flex flex-col justify-between gap-6">
+          <div className="lg:col-span-7 rounded-2xl border border-white/70 bg-white/78 backdrop-blur-md shadow-sm p-6 sm:p-8 flex flex-col justify-between gap-6">
             <div className="space-y-5">
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">Build Your Tuition Batch</h3>

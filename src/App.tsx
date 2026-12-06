@@ -21,6 +21,7 @@ import {
 import { EnrollmentModal } from './components/EnrollmentModal';
 import { StudentPortal } from './components/StudentPortal';
 import { AdminPortal } from './components/AdminPortal';
+import { ACADEMY_IMAGES } from './data/catalog';
 import type { Enrollment, EnrollmentPrefill, TrackType } from './types/academy';
 
 interface GuestSession {
@@ -205,7 +206,21 @@ function AcademyShell() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="relative isolate min-h-screen bg-transparent text-slate-900 flex flex-col">
+      {/* Fixed blurred ambient education background */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none"
+      >
+        <img
+          src={ACADEMY_IMAGES.ambientBg}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover object-center scale-105 blur-[6px] opacity-90"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-white/58 via-white/48 to-slate-100/60" />
+      </div>
+
       <Navbar
         activePage={activePage}
         guestName={guestSession?.name ?? null}
