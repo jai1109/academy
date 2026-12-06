@@ -21,6 +21,7 @@ import {
   OperationType,
 } from '../firebase';
 import { BOOTSTRAPPED_ADMIN_EMAIL, OPTIONAL_PHONE_REGEX } from '../data/catalog';
+import { clearGoogleMeetAccessToken } from '../utils/googleMeetApi';
 import type { UserProfile } from '../types/academy';
 
 export interface PendingProfileDetails {
@@ -53,19 +54,28 @@ function sanitizeName(raw: string | null | undefined, email: string | null | und
   return base.length >= 2 ? base : 'Student';
 }
 
-function getFriendlyAuthError(err: unknown): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code ?? '')
-      : '';
-  const message = err instanceof Error ? err.message : '';
+function getAuthErrorCode(err: unknown): string {
+  return typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code?: unknown }).code ?? '')
+    : '';
+}
 
-  if (
+function isPopupCancellation(err: unknown): boolean {
+  const code = getAuthErrorCode(err);
+  const message = err instanceof Error ? err.message : '';
+  return (
     code === 'auth/popup-closed-by-user' ||
     code === 'auth/cancelled-popup-request' ||
     message.includes('popup-closed-by-user') ||
     message.includes('cancelled-popup-request')
-  ) {
+  );
+}
+
+function getFriendlyAuthError(err: unknown): string {
+  const code = getAuthErrorCode(err);
+  const message = err instanceof Error ? err.message : '';
+
+  if (isPopupCancellation(err)) {
     return 'Sign-in window was closed before completing login. Please try again.';
   }
   if (code === 'auth/popup-blocked' || message.includes('popup-blocked')) {
@@ -106,6 +116,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const syncPromiseRef = useRef<Promise<void> | null>(null);
   // Skip auto profile sync while checking whether an admin login attempt is authorized
   const verifyingAdminRef = useRef(false);
+  // Prevent overlapping Google sign-in popups from rapid double-clicks
+  const popupInFlightRef = useRef(false);
 
   const ensureUserProfileDoc = useCallback(
     async (targetUser?: User, details?: PendingProfileDetails): Promise<void> => {
@@ -253,6 +265,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       if (!nextUser) {
+        clearGoogleMeetAccessToken();
         setProfile(null);
         setIsAdmin(false);
         setAuthReady(true);
@@ -283,6 +296,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       details?: PendingProfileDetails,
       options?: { requireAdmin?: boolean }
     ): Promise<{ ok: boolean; isAdmin: boolean }> => {
+      if (popupInFlightRef.current) {
+        return { ok: false, isAdmin: false };
+      }
+      popupInFlightRef.current = true;
       setSigningIn(true);
       setAuthError(null);
       if (options?.requireAdmin) {
@@ -294,7 +311,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const credential = await signInWithPopup(auth, googleProvider);
           signedInUser = credential.user;
         } catch (authErr) {
-          console.error('Google Sign-In error:', authErr);
+          if (!isPopupCancellation(authErr)) {
+            console.error('Google Sign-In error:', authErr);
+          }
           setAuthError(getFriendlyAuthError(authErr));
           return { ok: false, isAdmin: false };
         }
@@ -342,6 +361,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         return { ok: true, isAdmin: adminFlag };
       } finally {
+        popupInFlightRef.current = false;
         verifyingAdminRef.current = false;
         setSigningIn(false);
       }
@@ -351,6 +371,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     setAuthError(null);
+    clearGoogleMeetAccessToken();
     await firebaseSignOut(auth);
     setProfile(null);
     setIsAdmin(false);

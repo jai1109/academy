@@ -14,6 +14,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Calendar,
+  CalendarClock,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -30,8 +31,13 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, logFirestoreError, OperationType } from '../firebase';
 import { BATCH_SLOTS, LEARNING_MODES } from '../data/catalog';
-import { getDemoJoinState } from '../utils/demoMeet';
+import {
+  formatTime12h,
+  getDemoJoinState,
+  getScheduledTimeJoinState,
+} from '../utils/demoMeet';
 import { PortalNoticeModal, type PortalPopupNotice } from './PortalNoticeModal';
+import { StudentDashboardSummary } from './StudentDashboardSummary';
 import type {
   Assessment,
   AssessmentStatus,
@@ -41,6 +47,8 @@ import type {
   Enrollment,
   EnrollmentStatus,
   LearningMode,
+  MockInterview,
+  MockInterviewStatus,
 } from '../types/academy';
 
 interface StudentPortalProps {
@@ -50,7 +58,7 @@ interface StudentPortalProps {
   onNotify: (message: string) => void;
 }
 
-type PortalTab = 'enrollments' | 'demos' | 'assessments' | 'profile';
+type PortalTab = 'enrollments' | 'demos' | 'mocks' | 'assessments' | 'profile';
 
 const STATUS_META: Record<
   EnrollmentStatus,
@@ -123,6 +131,8 @@ export function StudentPortal({
 
   const [myDemoRequests, setMyDemoRequests] = useState<DemoRequest[]>([]);
   const [loadingDemos, setLoadingDemos] = useState(true);
+  const [myMockInterviews, setMyMockInterviews] = useState<MockInterview[]>([]);
+  const [loadingMocks, setLoadingMocks] = useState(true);
   const [demoModalOpen, setDemoModalOpen] = useState(false);
   const [demoEnrollmentId, setDemoEnrollmentId] = useState('');
   const [demoDate, setDemoDate] = useState(defaultDemoDate());
@@ -142,6 +152,7 @@ export function StudentPortal({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const seenAssessRef = useRef<Record<string, AssessmentStatus>>({});
   const seenDemosRef = useRef<Record<string, DemoRequestStatus>>({});
+  const seenMocksRef = useRef<Record<string, MockInterviewStatus>>({});
   const seenLoadedRef = useRef(false);
 
   const uid = user?.uid;
@@ -155,6 +166,7 @@ export function StudentPortal({
     if (!uid) {
       seenAssessRef.current = {};
       seenDemosRef.current = {};
+      seenMocksRef.current = {};
       seenLoadedRef.current = false;
       return;
     }
@@ -174,6 +186,14 @@ export function StudentPortal({
     } catch {
       seenDemosRef.current = {};
     }
+    try {
+      const rawMocks = window.localStorage.getItem(`bytebridge_student_seen_mocks_${uid}`);
+      seenMocksRef.current = rawMocks
+        ? (JSON.parse(rawMocks) as Record<string, MockInterviewStatus>)
+        : {};
+    } catch {
+      seenMocksRef.current = {};
+    }
     seenLoadedRef.current = true;
   }, [uid]);
 
@@ -192,6 +212,16 @@ export function StudentPortal({
     seenDemosRef.current = map;
     try {
       window.localStorage.setItem(`bytebridge_student_seen_demos_${uid}`, JSON.stringify(map));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const persistSeenMocks = (map: Record<string, MockInterviewStatus>) => {
+    if (!uid) return;
+    seenMocksRef.current = map;
+    try {
+      window.localStorage.setItem(`bytebridge_student_seen_mocks_${uid}`, JSON.stringify(map));
     } catch {
       // Ignore storage quota errors
     }
@@ -346,6 +376,61 @@ export function StudentPortal({
       (error) => {
         logFirestoreError(error, OperationType.LIST, 'demo_requests');
         setLoadingDemos(false);
+      }
+    );
+    return unsubscribe;
+  }, [authReady, uid]);
+
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    setLoadingMocks(true);
+    const q = query(
+      collection(db, 'mock_interviews'),
+      where('studentUserId', '==', uid),
+      limit(50)
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const rows: MockInterview[] = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<MockInterview, 'id'>),
+        }));
+        const sorted = [...rows].sort((a, b) =>
+          `${a.scheduledDate}T${a.scheduledTime}`.localeCompare(
+            `${b.scheduledDate}T${b.scheduledTime}`
+          )
+        );
+        setMyMockInterviews(sorted);
+        setLoadingMocks(false);
+
+        if (seenLoadedRef.current) {
+          const prevMap = { ...seenMocksRef.current };
+          const newlyNotified: PortalPopupNotice[] = [];
+          for (const row of sorted) {
+            const prevStatus = prevMap[row.id];
+            if (row.status === 'scheduled' && prevStatus !== 'scheduled') {
+              newlyNotified.push({
+                id: `${row.id}-mock-scheduled`,
+                kind: 'mock_scheduled',
+                heading: 'Mock Interview Scheduled!',
+                title: row.title,
+                subtitle: `${row.roundType} · ${row.scheduledDate} at ${formatTime12h(row.scheduledTime)} (${row.durationMinutes}m)`,
+                meetLink: row.meetingLink,
+                detail: row.notes
+                  ? `Mentor (${row.interviewerName}): ${row.notes}`
+                  : `Interviewer: ${row.interviewerName}. Join via Google Meet when it is time.`,
+              });
+            }
+            prevMap[row.id] = row.status;
+          }
+          persistSeenMocks(prevMap);
+          enqueuePopupNotices(newlyNotified);
+        }
+      },
+      (error) => {
+        logFirestoreError(error, OperationType.LIST, 'mock_interviews');
+        setLoadingMocks(false);
       }
     );
     return unsubscribe;
@@ -590,10 +675,20 @@ export function StudentPortal({
           </div>
         )}
 
+        <StudentDashboardSummary
+          enrollments={myEnrollments}
+          assessments={myAssessments}
+          demoRequests={myDemoRequests}
+          mockInterviews={myMockInterviews}
+          nowMs={nowMs}
+          loading={loadingMine && loadingAssessments && loadingDemos && loadingMocks}
+          onSelectTab={(tab) => setActiveTab(tab)}
+        />
+
         <div
           role="tablist"
           aria-label="Student portal sections"
-          className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-white p-1 border border-slate-200"
+          className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-white/85 backdrop-blur-md p-1 border border-white/70 shadow-xs"
         >
           <button
             role="tab"
@@ -621,6 +716,20 @@ export function StudentPortal({
           >
             <Video className="w-3.5 h-3.5" />
             Demo Classes ({myDemoRequests.length})
+          </button>
+          <button
+            role="tab"
+            type="button"
+            aria-selected={activeTab === 'mocks'}
+            onClick={() => setActiveTab('mocks')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              activeTab === 'mocks'
+                ? 'bg-indigo-600 text-white font-semibold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CalendarClock className="w-3.5 h-3.5" />
+            Mock Interviews ({myMockInterviews.length})
           </button>
           <button
             role="tab"
@@ -1094,6 +1203,184 @@ export function StudentPortal({
           </section>
         )}
 
+        {/* Mock Interviews Tab */}
+        {activeTab === 'mocks' && (
+          <section className="space-y-6">
+            {loadingMocks ? (
+              <div className="rounded-2xl border border-slate-200 bg-white/90 backdrop-blur-md p-10 text-center text-sm text-slate-500">
+                Loading your mock interviews…
+              </div>
+            ) : myMockInterviews.length === 0 ? (
+              <div className="rounded-2xl border border-slate-200 bg-white/90 backdrop-blur-md p-10 text-center space-y-3">
+                <CalendarClock className="w-8 h-8 text-slate-300 mx-auto" />
+                <h2 className="text-lg font-semibold text-slate-900">
+                  No mock interviews scheduled yet
+                </h2>
+                <p className="text-sm text-slate-500 max-w-md mx-auto">
+                  When an administrator schedules a 1-on-1 Google Meet mock interview for you, it
+                  will appear right here with your time slot and join link.
+                </p>
+              </div>
+            ) : (
+              (() => {
+                const today = todayIsoDate();
+                const upcoming = myMockInterviews.filter(
+                  (m) => m.status === 'scheduled' && m.scheduledDate >= today
+                );
+                const pastOrOther = myMockInterviews.filter(
+                  (m) => !(m.status === 'scheduled' && m.scheduledDate >= today)
+                );
+
+                const renderCard = (mock: MockInterview) => {
+                  const joinState = getScheduledTimeJoinState(
+                    mock.scheduledDate,
+                    mock.scheduledTime,
+                    mock.durationMinutes,
+                    nowMs
+                  );
+                  const statusTone =
+                    mock.status === 'scheduled'
+                      ? 'text-indigo-700'
+                      : mock.status === 'completed'
+                        ? 'text-emerald-700'
+                        : 'text-slate-500';
+                  return (
+                    <article
+                      key={mock.id}
+                      className="rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-md p-6 flex flex-col justify-between gap-4 shadow-xs"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-medium text-indigo-700">{mock.roundType}</span>
+                          <span className={`font-semibold capitalize ${statusTone}`}>
+                            {mock.status}
+                          </span>
+                        </div>
+
+                        <div>
+                          <h3 className="text-base font-semibold text-slate-900">{mock.title}</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">{mock.programTitle}</p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-1.5 gap-x-4 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                          <div>
+                            <span className="text-slate-400">Date: </span>
+                            <span className="font-[family-name:var(--font-mono)] text-slate-900 font-medium">
+                              {mock.scheduledDate}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400">Time: </span>
+                            <span className="text-slate-900 font-medium">
+                              {formatTime12h(mock.scheduledTime)} ({mock.durationMinutes} min)
+                            </span>
+                          </div>
+                          <div className="sm:col-span-2">
+                            <span className="text-slate-400">Interviewer: </span>
+                            <span className="text-slate-800 font-medium">
+                              {mock.interviewerName}
+                            </span>
+                          </div>
+                          {mock.notes && (
+                            <div className="sm:col-span-2 mt-1 rounded-lg border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-indigo-950">
+                              <span className="font-semibold">Prep notes: </span>
+                              <span>{mock.notes}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {mock.status === 'scheduled' && mock.meetingLink && (
+                        <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-sky-900 inline-flex items-center gap-1.5">
+                              <Video className="w-3.5 h-3.5 text-sky-600" />
+                              Google Meet Link
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyMeetLink(mock.meetingLink)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:text-sky-900"
+                            >
+                              <Copy className="w-3 h-3" />
+                              Copy
+                            </button>
+                          </div>
+                          <p className="font-[family-name:var(--font-mono)] text-[11px] text-slate-700 break-all">
+                            {mock.meetingLink}
+                          </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                            <span
+                              className={`text-[11px] font-medium ${
+                                joinState.phase === 'live'
+                                  ? 'text-emerald-700'
+                                  : 'text-slate-500'
+                              }`}
+                            >
+                              {joinState.label}
+                            </span>
+                            {joinState.canJoinNow ? (
+                              <a
+                                href={mock.meetingLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                Join Google Meet
+                              </a>
+                            ) : (
+                              <a
+                                href={mock.meetingLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 bg-white text-sky-700 text-xs font-semibold hover:bg-sky-50 transition-colors"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                Open Meet Link
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                };
+
+                return (
+                  <div className="space-y-6">
+                    <div className="space-y-3">
+                      <h2 className="text-base font-semibold text-slate-900">
+                        Upcoming Mock Interviews ({upcoming.length})
+                      </h2>
+                      {upcoming.length === 0 ? (
+                        <div className="rounded-2xl border border-slate-200 bg-white/85 p-6 text-sm text-slate-500">
+                          No upcoming mock interviews scheduled right now.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                          {upcoming.map(renderCard)}
+                        </div>
+                      )}
+                    </div>
+
+                    {pastOrOther.length > 0 && (
+                      <div className="space-y-3">
+                        <h2 className="text-sm font-semibold text-slate-600">
+                          Past &amp; Completed Interviews ({pastOrOther.length})
+                        </h2>
+                        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                          {pastOrOther.map(renderCard)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
+            )}
+          </section>
+        )}
+
         {/* Assessments Tab */}
         {activeTab === 'assessments' && (
           <section>
@@ -1493,6 +1780,7 @@ export function StudentPortal({
         onDismissAll={() => setPopupNotices([])}
         onViewAssessments={() => setActiveTab('assessments')}
         onViewDemos={() => setActiveTab('demos')}
+        onViewMocks={() => setActiveTab('mocks')}
       />
     </main>
   );

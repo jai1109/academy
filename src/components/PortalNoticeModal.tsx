@@ -2,7 +2,7 @@ import { Award, CheckCircle2, Send, Video, X } from 'lucide-react';
 
 export interface PortalPopupNotice {
   id: string;
-  kind: 'submitted' | 'graded' | 'demo_scheduled';
+  kind: 'submitted' | 'graded' | 'demo_scheduled' | 'mock_scheduled';
   heading: string;
   title: string;
   subtitle: string;
@@ -17,6 +17,7 @@ interface PortalNoticeModalProps {
   onDismissAll: () => void;
   onViewAssessments: () => void;
   onViewDemos?: () => void;
+  onViewMocks?: () => void;
 }
 
 export function PortalNoticeModal({
@@ -25,39 +26,52 @@ export function PortalNoticeModal({
   onDismissAll,
   onViewAssessments,
   onViewDemos,
+  onViewMocks,
 }: PortalNoticeModalProps) {
   const current = notices[0];
   if (!current) return null;
 
   const isGraded = current.kind === 'graded';
   const isDemoScheduled = current.kind === 'demo_scheduled';
+  const isMockScheduled = current.kind === 'mock_scheduled';
 
-  const iconContainerClass = isDemoScheduled
-    ? 'bg-emerald-100 text-emerald-700'
-    : isGraded
+  const iconContainerClass = isMockScheduled
+    ? 'bg-indigo-100 text-indigo-700'
+    : isDemoScheduled || isGraded
       ? 'bg-emerald-100 text-emerald-700'
       : 'bg-sky-100 text-sky-700';
 
-  const eyebrowClass = isDemoScheduled
-    ? 'text-emerald-700'
-    : isGraded
+  const eyebrowClass = isMockScheduled
+    ? 'text-indigo-700'
+    : isDemoScheduled || isGraded
       ? 'text-emerald-700'
       : 'text-sky-700';
 
-  const eyebrowLabel = isDemoScheduled
-    ? 'Demo Class Notification'
-    : isGraded
-      ? 'Grade Notification'
-      : 'Submission Notification';
+  const eyebrowLabel = isMockScheduled
+    ? 'Mock Interview Scheduled'
+    : isDemoScheduled
+      ? 'Demo Class Notification'
+      : isGraded
+        ? 'Grade Notification'
+        : 'Submission Notification';
 
-  const primaryButtonClass = isDemoScheduled
-    ? 'bg-emerald-600 hover:bg-emerald-700'
-    : isGraded
+  const primaryButtonClass = isMockScheduled
+    ? 'bg-indigo-600 hover:bg-indigo-700'
+    : isDemoScheduled || isGraded
       ? 'bg-emerald-600 hover:bg-emerald-700'
       : 'bg-sky-600 hover:bg-sky-700';
 
+  const primaryButtonLabel =
+    isMockScheduled && onViewMocks
+      ? 'View Mock Interviews'
+      : isDemoScheduled && onViewDemos
+        ? 'View Demo Classes'
+        : 'View Assessments';
+
   const handlePrimaryAction = () => {
-    if (isDemoScheduled && onViewDemos) {
+    if (isMockScheduled && onViewMocks) {
+      onViewMocks();
+    } else if (isDemoScheduled && onViewDemos) {
       onViewDemos();
     } else {
       onViewAssessments();
@@ -81,7 +95,7 @@ export function PortalNoticeModal({
             <div
               className={`inline-flex h-10 w-10 items-center justify-center rounded-xl shrink-0 ${iconContainerClass}`}
             >
-              {isDemoScheduled ? (
+              {isDemoScheduled || isMockScheduled ? (
                 <Video className="w-5 h-5" />
               ) : isGraded ? (
                 <Award className="w-5 h-5" />
@@ -163,7 +177,7 @@ export function PortalNoticeModal({
               onClick={handlePrimaryAction}
               className={`px-4 py-2 rounded-lg text-xs font-semibold text-white transition-colors ${primaryButtonClass}`}
             >
-              {isDemoScheduled && onViewDemos ? 'View Demo Classes' : 'View Assessments'}
+              {primaryButtonLabel}
             </button>
           </div>
         </div>

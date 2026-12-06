@@ -13,6 +13,7 @@ import {
 import {
   AlertCircle,
   ArrowLeft,
+  CalendarClock,
   CheckCircle2,
   ClipboardList,
   Copy,
@@ -33,12 +34,13 @@ import { useAuth } from '../context/AuthContext';
 import { db, logFirestoreError, OperationType } from '../firebase';
 import { BATCH_SLOTS, LEARNING_MODES } from '../data/catalog';
 import {
-  generateGoogleMeetLink,
   getDemoJoinState,
   isValidGoogleMeetLink,
   normalizeGoogleMeetLink,
 } from '../utils/demoMeet';
+import { createRealGoogleMeetSpace } from '../utils/googleMeetApi';
 import { AdminAccessPanel } from './AdminAccessPanel';
+import { AdminMockInterviewsPanel } from './AdminMockInterviewsPanel';
 import { PortalNoticeModal, type PortalPopupNotice } from './PortalNoticeModal';
 import type {
   Assessment,
@@ -50,6 +52,7 @@ import type {
   Enrollment,
   EnrollmentStatus,
   LearningMode,
+  MockInterview,
   TrackType,
   UserProfile,
 } from '../types/academy';
@@ -59,7 +62,7 @@ interface AdminPortalProps {
   onNotify: (message: string) => void;
 }
 
-type AdminTab = 'admissions' | 'demos' | 'assessments' | 'students' | 'access';
+type AdminTab = 'admissions' | 'demos' | 'mocks' | 'assessments' | 'students' | 'access';
 
 const ACTIVITY_TYPES: AssessmentActivityType[] = [
   'Quiz',
@@ -137,6 +140,10 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
   const [demoStatusDraft, setDemoStatusDraft] = useState<DemoRequestStatus>('scheduled');
   const [demoAdminNoteDraft, setDemoAdminNoteDraft] = useState('');
   const [demoMeetLinkDraft, setDemoMeetLinkDraft] = useState('');
+  const [creatingDemoMeet, setCreatingDemoMeet] = useState(false);
+
+  const [mockInterviews, setMockInterviews] = useState<MockInterview[]>([]);
+  const [loadingMocks, setLoadingMocks] = useState(true);
 
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -269,6 +276,29 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
         logFirestoreError(err, OperationType.LIST, 'demo_requests');
         setBannerError('Unable to load demo class requests.');
         setLoadingDemos(false);
+      }
+    );
+    return unsubscribe;
+  }, [authReady, uid, isAdmin]);
+
+  useEffect(() => {
+    if (!authReady || !uid || !isAdmin) return;
+    setLoadingMocks(true);
+    const q = query(collection(db, 'mock_interviews'), limit(150));
+    const unsubscribe = onSnapshot(
+      q,
+      (snap) => {
+        const rows: MockInterview[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<MockInterview, 'id'>),
+        }));
+        setMockInterviews(sortByCreatedDesc(rows));
+        setLoadingMocks(false);
+      },
+      (err) => {
+        logFirestoreError(err, OperationType.LIST, 'mock_interviews');
+        setBannerError('Unable to load mock interviews.');
+        setLoadingMocks(false);
       }
     );
     return unsubscribe;
@@ -502,13 +532,27 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
     const nextStatus = demo.status === 'requested' ? 'scheduled' : demo.status;
     setDemoStatusDraft(nextStatus);
     setDemoAdminNoteDraft(demo.adminNote);
-    setDemoMeetLinkDraft(
-      demo.meetingLink && demo.meetingLink.length > 0
-        ? demo.meetingLink
-        : nextStatus === 'scheduled'
-          ? generateGoogleMeetLink()
-          : ''
-    );
+    setDemoMeetLinkDraft(demo.meetingLink ?? '');
+  };
+
+  const handleCreateDemoMeet = async () => {
+    setBannerError(null);
+    setCreatingDemoMeet(true);
+    try {
+      const space = await createRealGoogleMeetSpace(user?.email);
+      setDemoMeetLinkDraft(space.meetingUri);
+      onNotify(
+        'Real Google Meet room created. Open the link as host to start the demo and admit students.'
+      );
+    } catch (err) {
+      setBannerError(
+        err instanceof Error
+          ? err.message
+          : 'Could not create a Google Meet room right now. Please try again.'
+      );
+    } finally {
+      setCreatingDemoMeet(false);
+    }
   };
 
   const handleSaveDemoSchedule = async (e: React.FormEvent) => {
@@ -520,16 +564,35 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
     }
 
     let finalMeetLink = normalizeGoogleMeetLink(demoMeetLinkDraft);
+    setBannerError(null);
+
     if (demoStatusDraft === 'scheduled' && !finalMeetLink) {
-      finalMeetLink = generateGoogleMeetLink();
+      setCreatingDemoMeet(true);
+      try {
+        const space = await createRealGoogleMeetSpace(user?.email);
+        finalMeetLink = normalizeGoogleMeetLink(space.meetingUri);
+        setDemoMeetLinkDraft(finalMeetLink);
+      } catch (err) {
+        setBannerError(
+          err instanceof Error
+            ? err.message
+            : 'Could not create a Google Meet room. Click Create Real Meet or paste a link from meet.google.com/new.'
+        );
+        setCreatingDemoMeet(false);
+        return;
+      } finally {
+        setCreatingDemoMeet(false);
+      }
     }
-    if (!isValidGoogleMeetLink(finalMeetLink)) {
-      setBannerError('Google Meet link must start with https://meet.google.com/ followed by letters, numbers, or hyphens.');
+
+    if (finalMeetLink && !isValidGoogleMeetLink(finalMeetLink)) {
+      setBannerError(
+        'Google Meet link must start with https://meet.google.com/ followed by letters, numbers, or hyphens.'
+      );
       return;
     }
 
     setBusyId(editingDemoRow.id);
-    setBannerError(null);
     try {
       await updateDoc(doc(db, 'demo_requests', editingDemoRow.id), {
         preferredDate: demoDateDraft,
@@ -543,7 +606,7 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
       setEditingDemoRow(null);
       onNotify(
         demoStatusDraft === 'scheduled'
-          ? `Demo scheduled for ${editingDemoRow.studentName} with Google Meet link.`
+          ? `Demo scheduled for ${editingDemoRow.studentName} with a real Google Meet room.`
           : `Demo class updated for ${editingDemoRow.studentName}.`
       );
     } catch (err) {
@@ -557,22 +620,34 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
   const updateDemoStatusQuick = async (demo: DemoRequest, status: DemoRequestStatus) => {
     setBusyId(demo.id);
     setBannerError(null);
-    const shouldGenerateMeet = status === 'scheduled' && !demo.meetingLink;
-    const generatedLink = shouldGenerateMeet ? generateGoogleMeetLink() : demo.meetingLink ?? '';
+    const shouldCreateMeet = status === 'scheduled' && !demo.meetingLink;
+    let createdLink = demo.meetingLink ?? '';
     try {
+      if (shouldCreateMeet) {
+        const space = await createRealGoogleMeetSpace(user?.email);
+        createdLink = normalizeGoogleMeetLink(space.meetingUri);
+      }
       await updateDoc(doc(db, 'demo_requests', demo.id), {
         status,
-        ...(shouldGenerateMeet ? { meetingLink: generatedLink } : {}),
+        ...(shouldCreateMeet ? { meetingLink: createdLink } : {}),
         updatedAt: serverTimestamp(),
       });
       onNotify(
-        shouldGenerateMeet
-          ? `Demo scheduled and Google Meet link auto-generated.`
+        shouldCreateMeet
+          ? 'Demo scheduled with a real Google Meet room hosted by your account.'
           : `Demo class marked as ${status}.`
       );
     } catch (err) {
-      logFirestoreError(err, OperationType.UPDATE, `demo_requests/${demo.id}`);
-      setBannerError('Could not update demo class status.');
+      if (shouldCreateMeet && !createdLink) {
+        setBannerError(
+          err instanceof Error
+            ? err.message
+            : 'Could not create a Google Meet room right now. Please try scheduling from the Edit modal.'
+        );
+      } else {
+        logFirestoreError(err, OperationType.UPDATE, `demo_requests/${demo.id}`);
+        setBannerError('Could not update demo class status.');
+      }
     } finally {
       setBusyId(null);
     }
@@ -797,6 +872,20 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
           >
             <Video className="w-4 h-4" />
             Demo Classes ({demoRequests.length})
+          </button>
+          <button
+            role="tab"
+            type="button"
+            aria-selected={activeTab === 'mocks'}
+            onClick={() => setActiveTab('mocks')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              activeTab === 'mocks'
+                ? 'bg-indigo-600 text-white font-semibold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CalendarClock className="w-4 h-4" />
+            Mock Interviews ({mockInterviews.length})
           </button>
           <button
             role="tab"
@@ -1538,6 +1627,19 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
             )}
           </section>
         )}
+        {/* TAB: Mock Interviews */}
+        {activeTab === 'mocks' && (
+          <AdminMockInterviewsPanel
+            adminUid={user.uid}
+            adminEmail={user.email}
+            enrollments={enrollments}
+            mockInterviews={mockInterviews}
+            loading={loadingMocks}
+            nowMs={nowMs}
+            onNotify={onNotify}
+            onError={setBannerError}
+          />
+        )}
         {/* TAB 5: Admin Access */}
         {activeTab === 'access' && (
           <AdminAccessPanel
@@ -1880,11 +1982,7 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
                   id="admin-demo-status"
                   value={demoStatusDraft}
                   onChange={(e) => {
-                    const next = e.target.value as DemoRequestStatus;
-                    setDemoStatusDraft(next);
-                    if (next === 'scheduled' && !demoMeetLinkDraft.trim()) {
-                      setDemoMeetLinkDraft(generateGoogleMeetLink());
-                    }
+                    setDemoStatusDraft(e.target.value as DemoRequestStatus);
                   }}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
                 >
@@ -1934,11 +2032,20 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <label htmlFor="admin-demo-meet" className="font-medium text-slate-700">
-                  Google Meet Link (auto-generated when scheduled)
+                  Google Meet Link
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
+                  <a
+                    href="https://meet.google.com/new"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 hover:underline font-medium"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    meet.google.com/new
+                  </a>
                   {demoMeetLinkDraft && (
                     <button
                       type="button"
@@ -1951,11 +2058,12 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
                   )}
                   <button
                     type="button"
-                    onClick={() => setDemoMeetLinkDraft(generateGoogleMeetLink())}
-                    className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-900 font-medium"
+                    disabled={creatingDemoMeet || busyId === editingDemoRow.id}
+                    onClick={() => void handleCreateDemoMeet()}
+                    className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 font-semibold transition-colors"
                   >
-                    <RefreshCw className="w-3 h-3" />
-                    Regenerate
+                    <RefreshCw className={`w-3 h-3 ${creatingDemoMeet ? 'animate-spin' : ''}`} />
+                    {creatingDemoMeet ? 'Creating…' : 'Create Real Meet'}
                   </button>
                 </div>
               </div>
@@ -1965,9 +2073,12 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
                 maxLength={160}
                 value={demoMeetLinkDraft}
                 onChange={(e) => setDemoMeetLinkDraft(e.target.value)}
-                placeholder="https://meet.google.com/abc-defg-hij"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-[family-name:var(--font-mono)] text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none"
+                placeholder="Click Create Real Meet or leave blank to auto-create on save"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-[family-name:var(--font-mono)] text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none"
               />
+              <p className="text-[11px] text-slate-500">
+                You start as host; students ask to join and wait for your approval.
+              </p>
             </div>
 
             <div className="space-y-1.5">

@@ -136,6 +136,36 @@ export interface DemoRequest {
   updatedAt: Timestamp | null;
 }
 
+export type MockInterviewRound =
+  | 'Technical Coding'
+  | 'DSA & Problem Solving'
+  | 'System & Project Review'
+  | 'QA / Automation'
+  | 'HR & Behavioral';
+
+export type MockInterviewStatus = 'scheduled' | 'completed' | 'cancelled';
+
+export interface MockInterview {
+  id: string;
+  studentUserId: string;
+  enrollmentId: string;
+  studentName: string;
+  contactEmail: string;
+  programTitle: string;
+  title: string;
+  roundType: MockInterviewRound;
+  interviewerName: string;
+  scheduledDate: string; // YYYY-MM-DD
+  scheduledTime: string; // HH:MM (24h)
+  durationMinutes: number;
+  meetingLink: string;
+  notes: string;
+  status: MockInterviewStatus;
+  scheduledBy: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
 export interface AdminEmailRecord {
   email: string;
   label: string;

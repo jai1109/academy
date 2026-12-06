@@ -138,3 +138,77 @@ export function getDemoJoinState(
     label: 'Scheduled slot has passed',
   };
 }
+
+export function formatTime12h(timeStr: string): string {
+  const [hRaw, mRaw] = timeStr.split(':').map(Number);
+  if (!Number.isFinite(hRaw) || !Number.isFinite(mRaw)) return timeStr;
+  const suffix = hRaw >= 12 ? 'PM' : 'AM';
+  const hour12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
+  return `${hour12}:${String(mRaw).padStart(2, '0')} ${suffix}`;
+}
+
+export function getScheduledTimeJoinState(
+  dateStr: string,
+  timeStr: string,
+  durationMinutes: number = 45,
+  nowMs: number = Date.now()
+): DemoJoinState {
+  const dateParts = dateStr.split('-').map(Number);
+  const timeParts = timeStr.split(':').map(Number);
+  if (
+    dateParts.length !== 3 ||
+    timeParts.length !== 2 ||
+    dateParts.some((n) => !Number.isFinite(n)) ||
+    timeParts.some((n) => !Number.isFinite(n))
+  ) {
+    return { phase: 'live', canJoinNow: true, label: 'Join Google Meet' };
+  }
+
+  const [year, month, day] = dateParts;
+  const [hour, minute] = timeParts;
+  const safeDuration = Math.max(15, Math.min(180, durationMinutes || 45));
+
+  const startMs = new Date(year, month - 1, day, hour, minute, 0, 0).getTime();
+  const openMs = startMs - EARLY_JOIN_MINUTES * 60 * 1000;
+  const endMs = startMs + safeDuration * 60 * 1000;
+
+  if (nowMs >= openMs && nowMs <= endMs) {
+    return {
+      phase: 'live',
+      canJoinNow: true,
+      label: nowMs < startMs ? 'Room open · Starting soon' : 'Live now',
+    };
+  }
+
+  if (nowMs < openMs) {
+    const diffMin = Math.ceil((openMs - nowMs) / 60000);
+    if (diffMin < 60) {
+      return {
+        phase: 'upcoming',
+        canJoinNow: false,
+        label: `Join opens in ${diffMin}m`,
+      };
+    }
+    const diffHours = Math.floor(diffMin / 60);
+    if (diffHours < 24) {
+      const remMin = diffMin % 60;
+      return {
+        phase: 'upcoming',
+        canJoinNow: false,
+        label: remMin > 0 ? `Opens in ${diffHours}h ${remMin}m` : `Opens in ${diffHours}h`,
+      };
+    }
+    return {
+      phase: 'upcoming',
+      canJoinNow: false,
+      label: `Opens ${dateStr} · ${formatTime12h(timeStr)}`,
+    };
+  }
+
+  return {
+    phase: 'ended',
+    canJoinNow: false,
+    label: 'Scheduled interview time passed',
+  };
+}
+

@@ -524,5 +524,96 @@ service cloud.firestore {
 
       allow delete: if isAdmin() && isValidId(requestId);
     }
+
+    // Validation Blueprint: MockInterview
+    function isValidMockInterview(data) {
+      return data.keys().hasAll([
+          'studentUserId', 'enrollmentId', 'studentName', 'contactEmail',
+          'programTitle', 'title', 'roundType', 'interviewerName',
+          'scheduledDate', 'scheduledTime', 'durationMinutes',
+          'meetingLink', 'notes', 'status', 'scheduledBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentUserId', 'enrollmentId', 'studentName', 'contactEmail',
+          'programTitle', 'title', 'roundType', 'interviewerName',
+          'scheduledDate', 'scheduledTime', 'durationMinutes',
+          'meetingLink', 'notes', 'status', 'scheduledBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.studentUserId is string
+        && data.studentUserId.size() >= 1 && data.studentUserId.size() <= 128
+        && data.studentUserId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.enrollmentId is string
+        && data.enrollmentId.size() >= 1 && data.enrollmentId.size() <= 128
+        && data.enrollmentId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.studentName is string
+        && data.studentName.size() >= 2 && data.studentName.size() <= 80
+        && data.contactEmail is string
+        && data.contactEmail.size() >= 5 && data.contactEmail.size() <= 160
+        && data.programTitle is string
+        && data.programTitle.size() >= 2 && data.programTitle.size() <= 120
+        && data.title is string
+        && data.title.size() >= 2 && data.title.size() <= 120
+        && data.roundType is string
+        && data.roundType in [
+          'Technical Coding',
+          'DSA & Problem Solving',
+          'System & Project Review',
+          'QA / Automation',
+          'HR & Behavioral'
+        ]
+        && data.interviewerName is string
+        && data.interviewerName.size() >= 2 && data.interviewerName.size() <= 80
+        && data.scheduledDate is string
+        && data.scheduledDate.size() == 10
+        && data.scheduledDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.scheduledTime is string
+        && data.scheduledTime.size() == 5
+        && data.scheduledTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && data.durationMinutes is int
+        && data.durationMinutes >= 15 && data.durationMinutes <= 180
+        && data.meetingLink is string
+        && data.meetingLink.size() >= 25 && data.meetingLink.size() <= 160
+        && data.meetingLink.matches('^https://meet\\.google\\.com/[a-z0-9\\-]+$')
+        && data.notes is string
+        && data.notes.size() <= 500
+        && data.status is string
+        && data.status in ['scheduled', 'completed', 'cancelled']
+        && data.scheduledBy is string
+        && data.scheduledBy.size() >= 1 && data.scheduledBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // /mock_interviews/{interviewId} — Admin-scheduled Google Meet mock interviews
+    match /mock_interviews/{interviewId} {
+      allow get: if isSignedIn() && isValidId(interviewId) && (existing().studentUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().studentUserId == request.auth.uid || isAdmin());
+
+      allow create: if isAdmin()
+        && isValidId(interviewId)
+        && isValidMockInterview(incoming())
+        && incoming().scheduledBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/enrollments/$(incoming().enrollmentId));
+
+      allow update: if isAdmin()
+        && isValidId(interviewId)
+        && isValidMockInterview(incoming())
+        && incoming().studentUserId == existing().studentUserId
+        && incoming().enrollmentId == existing().enrollmentId
+        && incoming().scheduledBy == existing().scheduledBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'roundType', 'interviewerName', 'scheduledDate',
+          'scheduledTime', 'durationMinutes', 'meetingLink', 'notes',
+          'status', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(interviewId);
+    }
   }
 }
