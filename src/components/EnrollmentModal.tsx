@@ -267,13 +267,52 @@ export function EnrollmentModal({
         updatedAt: serverTimestamp(),
       };
 
+      let newEnrollmentId = '';
       try {
-        await addDoc(collection(db, 'enrollments'), payload);
+        const docRef = await addDoc(collection(db, 'enrollments'), payload);
+        newEnrollmentId = docRef.id;
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, 'enrollments');
       }
 
-      onSubmitted(`Application saved for ${programTitle}. Track status in your portal.`);
+      // Send admin notification email via server-side endpoint (non-blocking for enrollment save)
+      let emailSent = false;
+      try {
+        const idToken = await activeUser.getIdToken();
+        const notifyRes = await fetch('/api/enrollments/notify-admin', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            enrollmentId: newEnrollmentId,
+            trackType,
+            programTitle,
+            studentName: cleanStudentName,
+            guardianName: cleanGuardianName,
+            contactPhone: cleanPhone,
+            gradeLevel: payload.gradeLevel,
+            board: payload.board,
+            subjects: finalSubjects,
+            preferredBatch,
+            learningMode,
+            notes: cleanNotes,
+          }),
+        });
+        if (notifyRes.ok) {
+          const result = (await notifyRes.json()) as { sent?: boolean };
+          emailSent = Boolean(result.sent);
+        }
+      } catch {
+        // Keep enrollment successful even if email delivery is unavailable
+      }
+
+      onSubmitted(
+        emailSent
+          ? `Application saved for ${programTitle} and the admin has been notified by email.`
+          : `Application saved for ${programTitle}. Track status in your portal.`
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to save enrollment.';
       setError(

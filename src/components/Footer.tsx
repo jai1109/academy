@@ -26,7 +26,7 @@ export function Footer({
                 className="h-7 w-7 object-contain mix-blend-multiply shrink-0"
               />
               <span>
-                Byte<span className="text-sky-600">Bridge</span> Academy
+                Skill <span className="text-sky-600">Blog</span> Academy
               </span>
             </p>
             <p className="text-xs text-slate-500 mt-1">
@@ -80,7 +80,7 @@ export function Footer({
         </div>
 
         <p className="mt-6 border-t border-slate-100 pt-5 text-xs text-slate-400">
-          © {new Date().getFullYear()} ByteBridge Academy. All rights reserved.
+          © {new Date().getFullYear()} Skill Blog Academy. All rights reserved.
         </p>
       </div>
     </footer>

@@ -57,7 +57,7 @@ export function Navbar({
             className="h-9 w-9 object-contain mix-blend-multiply shrink-0"
           />
           <span>
-            Byte<span className="text-sky-600">Bridge</span> Academy
+            Skill <span className="text-sky-600">Blog</span> Academy
           </span>
         </a>
 

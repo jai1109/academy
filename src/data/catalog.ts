@@ -7,7 +7,7 @@ import type {
 } from '../types/academy';
 
 export const ACADEMY_IMAGES = {
-  logo: '/src/assets/images/academy_brand_logo_1796491170659.jpg',
+  logo: '/src/assets/images/skill_blog_logo_1796550595687.jpg',
   ambientBg: '/src/assets/images/academy_pro_backdrop_1796541758299.jpg',
   hero: '/src/assets/images/hero_coding_academy_1796483104959.jpg',
   softwareTrack: '/src/assets/images/track_software_code_1796483106582.jpg',
@@ -370,7 +370,7 @@ export const MENTORS = [
 export const TESTIMONIALS = [
   {
     quote:
-      'Before joining ByteBridge, my daughter struggled with Class 9 geometry and scored 68% in midterms. After one term of small-group Maths and Science tuitions, she finished Class 10 boards with 94% aggregate.',
+      'Before joining Skill Blog Academy, my daughter struggled with Class 9 geometry and scored 68% in midterms. After one term of small-group Maths and Science tuitions, she finished Class 10 boards with 94% aggregate.',
     name: 'Meenakshi Reddy',
     role: 'Parent of Class 10 CBSE Student',
     metric: '+26% exam score gain in 2 terms',

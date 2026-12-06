@@ -12,7 +12,7 @@ export function ResilientImage({
   src,
   alt,
   className = '',
-  fallbackLabel = 'ByteBridge Academy',
+  fallbackLabel = 'Skill Blog Academy',
 }: ResilientImageProps) {
   const [failed, setFailed] = useState(false);
 

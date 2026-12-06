@@ -56,7 +56,7 @@ export function HeroSection({
             <div className="h-72 sm:h-96 lg:h-full lg:min-h-[380px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
               <ResilientImage
                 src={ACADEMY_IMAGES.hero}
-                alt="Students collaborating on software programming laptops inside the ByteBridge Academy studio"
+                alt="Students collaborating on software programming laptops inside the Skill Blog Academy studio"
                 fallbackLabel="Software Training Lab"
                 className="h-full w-full object-cover object-center"
               />
