@@ -65,9 +65,15 @@ service cloud.firestore {
         'Social Studies',
         'Computer Basics',
         'Olympiad Prep',
+        'Career Guidance',
+        'Development Counselling',
+        'Soft Skills Development',
         'Core Programming Track',
         'Projects & Code Review',
-        'DSA & Problem Solving'
+        'DSA & Problem Solving',
+        'Interview Training',
+        'Resume Preparations',
+        'Mock Interviews'
       ];
     }
 

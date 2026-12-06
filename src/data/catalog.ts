@@ -47,12 +47,16 @@ export const ALLOWED_TUITION_SUBJECTS = [
   'Social Studies',
   'Computer Basics',
   'Olympiad Prep',
+  'Career Guidance',
+  'Soft Skills Development',
 ] as const;
 
 export const ALLOWED_SOFTWARE_MODULES = [
   'Core Programming Track',
   'Projects & Code Review',
   'DSA & Problem Solving',
+  'Resume Preparations',
+  'Mock Interviews',
 ] as const;
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'jaibroreddy@gmail.com';
@@ -185,6 +189,46 @@ export const SOFTWARE_COURSES: SoftwareCourse[] = [
     ],
     recommendedModules: ['Core Programming Track', 'DSA & Problem Solving'],
   },
+  {
+    id: 'resume-preparations',
+    title: 'Resume Preparations',
+    shortCode: 'RES',
+    level: 'Career Track',
+    durationWeeks: 3,
+    hoursPerWeek: 4,
+    monthlyFee: 1499,
+    accent: 'emerald',
+    summary:
+      'Hands-on resume crafting for tech and fresher roles covering ATS-friendly formatting, measurable project impact bullets, and GitHub/LinkedIn alignment.',
+    outcome: 'Walk away with a recruiter-ready, ATS-optimized resume and polished LinkedIn & GitHub profiles.',
+    syllabus: [
+      'ATS-friendly layout, structure & keyword targeting',
+      'Writing strong action-oriented project & internship bullets',
+      'GitHub README, portfolio & LinkedIn profile alignment',
+      'Tailoring resumes for internships, fresher & developer roles',
+    ],
+    recommendedModules: ['Resume Preparations', 'Projects & Code Review'],
+  },
+  {
+    id: 'mock-interviews',
+    title: 'Mock Interviews',
+    shortCode: 'MOCK',
+    level: 'Career Track',
+    durationWeeks: 4,
+    hoursPerWeek: 4,
+    monthlyFee: 1999,
+    accent: 'amber',
+    summary:
+      'Realistic timed 1-on-1 interview simulations with practicing industry engineers, followed by structured scorecard feedback and action plans.',
+    outcome: 'Complete 8+ graded technical, system-thinking, and HR mock rounds with personalized improvement notes.',
+    syllabus: [
+      'Timed live coding & problem-solving simulations',
+      'Project deep-dive & architecture defense rounds',
+      'HR, culture-fit & managerial panel mock sessions',
+      'Detailed scorecard review & weak-area coaching',
+    ],
+    recommendedModules: ['Mock Interviews', 'Resume Preparations'],
+  },
 ];
 
 export const TUITION_BANDS: TuitionBand[] = [
@@ -209,6 +253,8 @@ export const TUITION_BANDS: TuitionBand[] = [
       'Science',
       'Social Studies',
       'Computer Basics',
+      'Career Guidance',
+      'Soft Skills Development',
     ],
   },
   {
@@ -233,6 +279,8 @@ export const TUITION_BANDS: TuitionBand[] = [
       'Social Studies',
       'Computer Basics',
       'Olympiad Prep',
+      'Career Guidance',
+      'Soft Skills Development',
     ],
   },
   {
@@ -257,9 +305,40 @@ export const TUITION_BANDS: TuitionBand[] = [
       'Social Studies',
       'Computer Basics',
       'Olympiad Prep',
+      'Career Guidance',
+      'Soft Skills Development',
     ],
   },
 ];
+
+export const COACHING_GUIDANCE_PROGRAMS = [
+  {
+    id: 'career-guidance',
+    title: 'Career Guidance',
+    subject: 'Career Guidance',
+    tag: '1-on-1 & Parent Sessions',
+    summary:
+      'Structured mentoring to help students explore strengths, select the right stream after Class 10, and map long-term academic and career pathways.',
+    highlights: [
+      'Aptitude, interest & subject-strength discovery',
+      'Stream selection roadmap (Science, Commerce, Arts & Tech)',
+      'Competitive exam planning & goal-setting with parents',
+    ],
+  },
+  {
+    id: 'soft-skills-development',
+    title: 'Soft Skills Development',
+    subject: 'Soft Skills Development',
+    tag: 'Communication & Personality',
+    summary:
+      'Practical coaching to build confident spoken communication, presentation skills, teamwork, leadership mindset, and disciplined study habits.',
+    highlights: [
+      'Spoken English, public speaking & stage confidence',
+      'Active listening, teamwork & leadership activities',
+      'Time management, goal-setting & positive attitude',
+    ],
+  },
+] as const;
 
 export const MENTORS = [
   {

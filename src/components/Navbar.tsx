@@ -84,7 +84,7 @@ export function Navbar({
             }}
             className="whitespace-nowrap shrink-0 transition-colors hover:text-emerald-700 hover:underline underline-offset-8 decoration-emerald-500"
           >
-            Tuitions 1–10
+            Coaching
           </a>
           <a
             href="#mentors"

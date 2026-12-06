@@ -3,6 +3,7 @@ import { ArrowRight, Check } from 'lucide-react';
 import {
   ACADEMY_IMAGES,
   BATCH_SLOTS,
+  COACHING_GUIDANCE_PROGRAMS,
   LEARNING_MODES,
   SCHOOL_BOARDS,
   TUITION_BANDS,
@@ -298,6 +299,57 @@ export function TuitionSection({ onSelectTuition }: TuitionSectionProps) {
               </button>
             </div>
           </div>
+        </div>
+        {/* Career Guidance & Development Counselling */}
+        <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2">
+          {COACHING_GUIDANCE_PROGRAMS.map((program) => (
+            <article
+              key={program.id}
+              className="rounded-2xl border border-white/70 bg-white/75 backdrop-blur-md shadow-sm p-6 flex flex-col justify-between gap-5 hover:border-emerald-300 transition-colors"
+            >
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-emerald-700">{program.tag}</p>
+                <div>
+                  <h3 className="text-lg font-semibold text-slate-900">{program.title}</h3>
+                  <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
+                    {program.summary}
+                  </p>
+                </div>
+                <ul className="space-y-2 border-t border-slate-200/80 pt-3.5 text-xs sm:text-sm text-slate-700">
+                  {program.highlights.map((point) => (
+                    <li key={point} className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span className="leading-snug">{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                <span className="text-xs text-slate-500">Flexible / negotiable fee</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectTuition({
+                      trackType: 'school_tuition',
+                      programId: program.id,
+                      programTitle: `${program.title} (${selectedGrade})`,
+                      gradeLevel: selectedGrade,
+                      board,
+                      subjects: [program.subject],
+                      preferredBatch: batchSlot,
+                      learningMode,
+                      monthlyFee: 0,
+                    })
+                  }
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-700 transition-colors whitespace-nowrap"
+                >
+                  Enroll in {program.title}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </article>
+          ))}
         </div>
       </div>
     </section>
