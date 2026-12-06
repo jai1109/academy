@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addDoc,
   collection,
@@ -15,10 +15,13 @@ import {
   ArrowLeft,
   CheckCircle2,
   ClipboardList,
+  Copy,
+  ExternalLink,
   KeyRound,
   LogOut,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Trash2,
@@ -29,7 +32,14 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, logFirestoreError, OperationType } from '../firebase';
 import { BATCH_SLOTS, LEARNING_MODES } from '../data/catalog';
+import {
+  generateGoogleMeetLink,
+  getDemoJoinState,
+  isValidGoogleMeetLink,
+  normalizeGoogleMeetLink,
+} from '../utils/demoMeet';
 import { AdminAccessPanel } from './AdminAccessPanel';
+import { PortalNoticeModal, type PortalPopupNotice } from './PortalNoticeModal';
 import type {
   Assessment,
   AssessmentActivityType,
@@ -126,12 +136,48 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
   const [demoModeDraft, setDemoModeDraft] = useState<LearningMode>('Live Online');
   const [demoStatusDraft, setDemoStatusDraft] = useState<DemoRequestStatus>('scheduled');
   const [demoAdminNoteDraft, setDemoAdminNoteDraft] = useState('');
+  const [demoMeetLinkDraft, setDemoMeetLinkDraft] = useState('');
 
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const [popupNotices, setPopupNotices] = useState<PortalPopupNotice[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const seenAssessRef = useRef<Record<string, AssessmentStatus>>({});
+  const seenLoadedRef = useRef(false);
+
   const uid = user?.uid;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!uid) {
+      seenAssessRef.current = {};
+      seenLoadedRef.current = false;
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(`bytebridge_admin_seen_${uid}`);
+      seenAssessRef.current = raw ? (JSON.parse(raw) as Record<string, AssessmentStatus>) : {};
+    } catch {
+      seenAssessRef.current = {};
+    }
+    seenLoadedRef.current = true;
+  }, [uid]);
+
+  const persistSeenAssess = (map: Record<string, AssessmentStatus>) => {
+    if (!uid) return;
+    seenAssessRef.current = map;
+    try {
+      window.localStorage.setItem(`bytebridge_admin_seen_${uid}`, JSON.stringify(map));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
 
   useEffect(() => {
     if (!authReady || !uid || !isAdmin) return;
@@ -167,8 +213,34 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
           id: d.id,
           ...(d.data() as Omit<Assessment, 'id'>),
         }));
-        setAssessments(sortByCreatedDesc(rows));
+        const sorted = sortByCreatedDesc(rows);
+        setAssessments(sorted);
         setLoadingAssessments(false);
+
+        if (seenLoadedRef.current) {
+          const prevMap = { ...seenAssessRef.current };
+          const newlyNotified: PortalPopupNotice[] = [];
+          for (const row of sorted) {
+            const prevStatus = prevMap[row.id];
+            if (row.status === 'submitted' && prevStatus !== 'submitted') {
+              newlyNotified.push({
+                id: `${row.id}-submitted`,
+                kind: 'submitted',
+                heading: 'Student Submitted Assessment',
+                title: row.title,
+                subtitle: `${row.studentName} · ${row.programTitle} (${row.activityType})`,
+                detail: row.studentNote
+                  ? `Student note: ${row.studentNote}`
+                  : 'Ready for your review and grading.',
+              });
+            }
+            prevMap[row.id] = row.status;
+          }
+          persistSeenAssess(prevMap);
+          if (newlyNotified.length > 0) {
+            setPopupNotices((prev) => [...prev, ...newlyNotified]);
+          }
+        }
       },
       (err) => {
         logFirestoreError(err, OperationType.LIST, 'assessments');
@@ -343,8 +415,29 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
           remarks: cleanRemarks,
           updatedAt: serverTimestamp(),
         });
+        persistSeenAssess({ ...seenAssessRef.current, [editingAssessment.id]: assessStatus });
         setAssessModalOpen(false);
-        onNotify('Student assessment updated.');
+        if (assessStatus === 'graded') {
+          setPopupNotices((prev) => [
+            ...prev,
+            {
+              id: `${editingAssessment.id}-graded`,
+              kind: 'graded',
+              heading: 'Assessment Graded!',
+              title: cleanTitle,
+              subtitle: `${editingAssessment.studentName} · ${editingAssessment.programTitle}`,
+              scoreText: `${parsedScore} / ${parsedMax}`,
+              detail: cleanRemarks
+                ? `Feedback sent: ${cleanRemarks}`
+                : 'The student will see this grade notification in their portal.',
+            },
+          ]);
+        }
+        onNotify(
+          assessStatus === 'graded'
+            ? `Graded ${editingAssessment.studentName}'s assessment (${parsedScore}/${parsedMax}).`
+            : 'Student assessment updated.'
+        );
       } else {
         const chosenEnrollment = enrollments.find((row) => row.id === targetEnrollmentId);
         if (!chosenEnrollment) {
@@ -406,8 +499,16 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
     setDemoDateDraft(demo.preferredDate);
     setDemoSlotDraft(demo.preferredTimeSlot);
     setDemoModeDraft(demo.learningMode);
-    setDemoStatusDraft(demo.status === 'requested' ? 'scheduled' : demo.status);
+    const nextStatus = demo.status === 'requested' ? 'scheduled' : demo.status;
+    setDemoStatusDraft(nextStatus);
     setDemoAdminNoteDraft(demo.adminNote);
+    setDemoMeetLinkDraft(
+      demo.meetingLink && demo.meetingLink.length > 0
+        ? demo.meetingLink
+        : nextStatus === 'scheduled'
+          ? generateGoogleMeetLink()
+          : ''
+    );
   };
 
   const handleSaveDemoSchedule = async (e: React.FormEvent) => {
@@ -417,6 +518,16 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
       setBannerError('Please enter a valid demo date.');
       return;
     }
+
+    let finalMeetLink = normalizeGoogleMeetLink(demoMeetLinkDraft);
+    if (demoStatusDraft === 'scheduled' && !finalMeetLink) {
+      finalMeetLink = generateGoogleMeetLink();
+    }
+    if (!isValidGoogleMeetLink(finalMeetLink)) {
+      setBannerError('Google Meet link must start with https://meet.google.com/ followed by letters, numbers, or hyphens.');
+      return;
+    }
+
     setBusyId(editingDemoRow.id);
     setBannerError(null);
     try {
@@ -426,10 +537,15 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
         learningMode: demoModeDraft,
         status: demoStatusDraft,
         adminNote: demoAdminNoteDraft.trim().slice(0, 400),
+        meetingLink: finalMeetLink,
         updatedAt: serverTimestamp(),
       });
       setEditingDemoRow(null);
-      onNotify(`Demo class updated for ${editingDemoRow.studentName}.`);
+      onNotify(
+        demoStatusDraft === 'scheduled'
+          ? `Demo scheduled for ${editingDemoRow.studentName} with Google Meet link.`
+          : `Demo class updated for ${editingDemoRow.studentName}.`
+      );
     } catch (err) {
       logFirestoreError(err, OperationType.UPDATE, `demo_requests/${editingDemoRow.id}`);
       setBannerError('Could not update demo class request.');
@@ -438,20 +554,36 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
     }
   };
 
-  const updateDemoStatusQuick = async (id: string, status: DemoRequestStatus) => {
-    setBusyId(id);
+  const updateDemoStatusQuick = async (demo: DemoRequest, status: DemoRequestStatus) => {
+    setBusyId(demo.id);
     setBannerError(null);
+    const shouldGenerateMeet = status === 'scheduled' && !demo.meetingLink;
+    const generatedLink = shouldGenerateMeet ? generateGoogleMeetLink() : demo.meetingLink ?? '';
     try {
-      await updateDoc(doc(db, 'demo_requests', id), {
+      await updateDoc(doc(db, 'demo_requests', demo.id), {
         status,
+        ...(shouldGenerateMeet ? { meetingLink: generatedLink } : {}),
         updatedAt: serverTimestamp(),
       });
-      onNotify(`Demo class marked as ${status}.`);
+      onNotify(
+        shouldGenerateMeet
+          ? `Demo scheduled and Google Meet link auto-generated.`
+          : `Demo class marked as ${status}.`
+      );
     } catch (err) {
-      logFirestoreError(err, OperationType.UPDATE, `demo_requests/${id}`);
+      logFirestoreError(err, OperationType.UPDATE, `demo_requests/${demo.id}`);
       setBannerError('Could not update demo class status.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleCopyMeetLink = async (link: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      onNotify('Google Meet link copied to clipboard.');
+    } catch {
+      onNotify('Could not copy link automatically.');
     }
   };
 
@@ -1056,12 +1188,50 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
                               Reply: {demo.adminNote}
                             </p>
                           )}
+                          {demo.meetingLink && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                              <span className="font-[family-name:var(--font-mono)] text-sky-700 truncate max-w-[200px]">
+                                {demo.meetingLink.replace('https://', '')}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyMeetLink(demo.meetingLink!)}
+                                className="inline-flex items-center gap-0.5 text-slate-500 hover:text-sky-700"
+                                title="Copy Google Meet link"
+                              >
+                                <Copy className="w-3 h-3" />
+                                Copy
+                              </button>
+                            </div>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 align-top whitespace-nowrap">
                           <p className="font-[family-name:var(--font-mono)] text-xs font-medium text-slate-900">
                             {demo.preferredDate}
                           </p>
                           <p className="text-xs text-slate-500 mt-0.5">{demo.preferredTimeSlot}</p>
+                          {demo.status === 'scheduled' && demo.meetingLink && (() => {
+                            const js = getDemoJoinState(
+                              demo.preferredDate,
+                              demo.preferredTimeSlot,
+                              nowMs
+                            );
+                            return (
+                              <a
+                                href={demo.meetingLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={`mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                                  js.canJoinNow
+                                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                    : 'bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100'
+                                }`}
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                {js.canJoinNow ? 'Join Meet Now' : 'Host Meet Room'}
+                              </a>
+                            );
+                          })()}
                         </td>
                         <td className="py-3.5 px-4 align-top">
                           <select
@@ -1070,7 +1240,7 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
                             value={demo.status}
                             onChange={(e) =>
                               void updateDemoStatusQuick(
-                                demo.id,
+                                demo,
                                 e.target.value as DemoRequestStatus
                               )
                             }
@@ -1709,7 +1879,13 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
                 <select
                   id="admin-demo-status"
                   value={demoStatusDraft}
-                  onChange={(e) => setDemoStatusDraft(e.target.value as DemoRequestStatus)}
+                  onChange={(e) => {
+                    const next = e.target.value as DemoRequestStatus;
+                    setDemoStatusDraft(next);
+                    if (next === 'scheduled' && !demoMeetLinkDraft.trim()) {
+                      setDemoMeetLinkDraft(generateGoogleMeetLink());
+                    }
+                  }}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
                 >
                   <option value="requested">Requested</option>
@@ -1759,8 +1935,45 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs">
+                <label htmlFor="admin-demo-meet" className="font-medium text-slate-700">
+                  Google Meet Link (auto-generated when scheduled)
+                </label>
+                <div className="flex items-center gap-2">
+                  {demoMeetLinkDraft && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyMeetLink(demoMeetLinkDraft)}
+                      className="inline-flex items-center gap-1 text-sky-700 hover:text-sky-900 font-medium"
+                    >
+                      <Copy className="w-3 h-3" />
+                      Copy
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDemoMeetLinkDraft(generateGoogleMeetLink())}
+                    className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-900 font-medium"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Regenerate
+                  </button>
+                </div>
+              </div>
+              <input
+                id="admin-demo-meet"
+                type="url"
+                maxLength={160}
+                value={demoMeetLinkDraft}
+                onChange={(e) => setDemoMeetLinkDraft(e.target.value)}
+                placeholder="https://meet.google.com/abc-defg-hij"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-[family-name:var(--font-mono)] text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
                 <label htmlFor="admin-demo-note" className="font-medium text-slate-700">
-                  Mentor / Meeting Link / Room Info
+                  Mentor / Classroom Note
                 </label>
                 <span className="text-slate-400 tabular-nums">{demoAdminNoteDraft.length}/400</span>
               </div>
@@ -1770,7 +1983,7 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
                 maxLength={400}
                 value={demoAdminNoteDraft}
                 onChange={(e) => setDemoAdminNoteDraft(e.target.value)}
-                placeholder="e.g. Mentor: Raghavendra Nair · Meet link or classroom details…"
+                placeholder="e.g. Mentor: Raghavendra Nair · Preparation tips or room number…"
                 className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none resize-none"
               />
             </div>
@@ -1794,6 +2007,13 @@ export function AdminPortal({ onBackHome, onNotify }: AdminPortalProps) {
           </form>
         </div>
       )}
+
+      <PortalNoticeModal
+        notices={popupNotices}
+        onDismissCurrent={() => setPopupNotices((prev) => prev.slice(1))}
+        onDismissAll={() => setPopupNotices([])}
+        onViewAssessments={() => setActiveTab('assessments')}
+      />
     </main>
   );
 }

@@ -415,7 +415,7 @@ service cloud.firestore {
           'studentUserId', 'enrollmentId', 'studentName', 'contactPhone',
           'contactEmail', 'programTitle', 'trackType', 'preferredDate',
           'preferredTimeSlot', 'learningMode', 'topicNote', 'status',
-          'adminNote', 'createdAt', 'updatedAt'
+          'adminNote', 'meetingLink', 'createdAt', 'updatedAt'
         ])
         && data.studentUserId is string
         && data.studentUserId.size() >= 1 && data.studentUserId.size() <= 128
@@ -452,6 +452,11 @@ service cloud.firestore {
         && data.status in ['requested', 'scheduled', 'completed', 'cancelled']
         && data.adminNote is string
         && data.adminNote.size() <= 400
+        && (!('meetingLink' in data) || (
+          data.meetingLink is string
+          && data.meetingLink.size() <= 160
+          && (data.meetingLink == '' || data.meetingLink.matches('^https://meet\\.google\\.com/[a-z0-9\\-]+$'))
+        ))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -474,6 +479,7 @@ service cloud.firestore {
         && incoming().studentUserId == request.auth.uid
         && incoming().status == 'requested'
         && incoming().adminNote == ''
+        && (!('meetingLink' in incoming()) || incoming().meetingLink == '')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && hasApprovedEnrollment(incoming().enrollmentId, request.auth.uid);
@@ -490,7 +496,7 @@ service cloud.firestore {
         && (
           // Tier 1: Admin schedules, updates, completes, or cancels demo requests
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'preferredDate', 'preferredTimeSlot', 'learningMode', 'adminNote', 'updatedAt'
+            'status', 'preferredDate', 'preferredTimeSlot', 'learningMode', 'adminNote', 'meetingLink', 'updatedAt'
           ])) ||
           // Tier 2a: Student edits preferred details while still requested
           (existing().studentUserId == request.auth.uid

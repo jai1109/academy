@@ -402,6 +402,12 @@
           "maxLength": 400,
           "description": "Instructor name, meeting link, or classroom note set by administrator."
         },
+        "meetingLink": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^$|^https://meet\\.google\\.com/[a-z0-9\\-]+$",
+          "description": "Auto-generated Google Meet URL populated when the demo class is scheduled."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

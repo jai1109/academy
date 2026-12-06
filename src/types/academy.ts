@@ -131,6 +131,7 @@ export interface DemoRequest {
   topicNote: string;
   status: DemoRequestStatus;
   adminNote: string;
+  meetingLink?: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }

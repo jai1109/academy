@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addDoc,
   collection,
@@ -17,6 +17,8 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Copy,
+  ExternalLink,
   LogOut,
   Pencil,
   Plus,
@@ -28,8 +30,11 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, logFirestoreError, OperationType } from '../firebase';
 import { BATCH_SLOTS, LEARNING_MODES } from '../data/catalog';
+import { getDemoJoinState } from '../utils/demoMeet';
+import { PortalNoticeModal, type PortalPopupNotice } from './PortalNoticeModal';
 import type {
   Assessment,
+  AssessmentStatus,
   BatchSlot,
   DemoRequest,
   DemoRequestStatus,
@@ -133,7 +138,42 @@ export function StudentPortal({
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
+  const [popupNotices, setPopupNotices] = useState<PortalPopupNotice[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const seenAssessRef = useRef<Record<string, AssessmentStatus>>({});
+  const seenLoadedRef = useRef(false);
+
   const uid = user?.uid;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!uid) {
+      seenAssessRef.current = {};
+      seenLoadedRef.current = false;
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(`bytebridge_student_seen_${uid}`);
+      seenAssessRef.current = raw ? (JSON.parse(raw) as Record<string, AssessmentStatus>) : {};
+    } catch {
+      seenAssessRef.current = {};
+    }
+    seenLoadedRef.current = true;
+  }, [uid]);
+
+  const persistSeenAssess = (map: Record<string, AssessmentStatus>) => {
+    if (!uid) return;
+    seenAssessRef.current = map;
+    try {
+      window.localStorage.setItem(`bytebridge_student_seen_${uid}`, JSON.stringify(map));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
 
   useEffect(() => {
     setDisplayName(profile?.displayName || user?.displayName || '');
@@ -182,8 +222,35 @@ export function StudentPortal({
           id: d.id,
           ...(d.data() as Omit<Assessment, 'id'>),
         }));
-        setMyAssessments(sortNewestFirst(rows));
+        const sorted = sortNewestFirst(rows);
+        setMyAssessments(sorted);
         setLoadingAssessments(false);
+
+        if (seenLoadedRef.current) {
+          const prevMap = { ...seenAssessRef.current };
+          const newlyNotified: PortalPopupNotice[] = [];
+          for (const row of sorted) {
+            const prevStatus = prevMap[row.id];
+            if (row.status === 'graded' && prevStatus !== 'graded') {
+              newlyNotified.push({
+                id: `${row.id}-graded`,
+                kind: 'graded',
+                heading: 'Assessment Graded!',
+                title: row.title,
+                subtitle: `${row.programTitle} · ${row.activityType}`,
+                scoreText: `${row.score} / ${row.maxScore}`,
+                detail: row.remarks
+                  ? `Mentor feedback: ${row.remarks}`
+                  : 'Your mentor has finalized your grade.',
+              });
+            }
+            prevMap[row.id] = row.status;
+          }
+          persistSeenAssess(prevMap);
+          if (newlyNotified.length > 0) {
+            setPopupNotices((prev) => [...prev, ...newlyNotified]);
+          }
+        }
       },
       (error) => {
         logFirestoreError(error, OperationType.LIST, 'assessments');
@@ -267,6 +334,7 @@ export function StudentPortal({
         topicNote: demoTopicNote.trim().slice(0, 400),
         status: 'requested',
         adminNote: '',
+        meetingLink: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -325,20 +393,45 @@ export function StudentPortal({
     if (!submittingAssess) return;
     setBusyId(submittingAssess.id);
     setPortalError(null);
+    const submittedItem = submittingAssess;
+    const cleanNote = submissionNote.trim().slice(0, 400);
     try {
-      await updateDoc(doc(db, 'assessments', submittingAssess.id), {
+      await updateDoc(doc(db, 'assessments', submittedItem.id), {
         status: 'submitted',
-        studentNote: submissionNote.trim().slice(0, 400),
+        studentNote: cleanNote,
         updatedAt: serverTimestamp(),
       });
+      persistSeenAssess({ ...seenAssessRef.current, [submittedItem.id]: 'submitted' });
       setSubmittingAssess(null);
       setSubmissionNote('');
+      setPopupNotices((prev) => [
+        ...prev,
+        {
+          id: `${submittedItem.id}-submitted`,
+          kind: 'submitted',
+          heading: 'Assessment Submitted!',
+          title: submittedItem.title,
+          subtitle: `${submittedItem.programTitle} · ${submittedItem.activityType}`,
+          detail: cleanNote
+            ? `Your note: ${cleanNote}`
+            : 'Sent to the administrator for review and grading.',
+        },
+      ]);
       onNotify('Activity marked as submitted for review.');
     } catch (error) {
-      logFirestoreError(error, OperationType.UPDATE, `assessments/${submittingAssess.id}`);
+      logFirestoreError(error, OperationType.UPDATE, `assessments/${submittedItem.id}`);
       setPortalError('Unable to submit activity. It may have already been graded.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleCopyMeetLink = async (link: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      onNotify('Google Meet link copied to clipboard.');
+    } catch {
+      onNotify('Could not copy link automatically. You can select and copy it directly.');
     }
   };
 
@@ -645,13 +738,32 @@ export function StudentPortal({
                                 Demo {activeDemo.status === 'scheduled' ? 'scheduled' : 'requested'}{' '}
                                 · {activeDemo.preferredDate}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => setActiveTab('demos')}
-                                className="text-xs font-semibold text-emerald-700 hover:text-emerald-900"
-                              >
-                                View Demo
-                              </button>
+                              <div className="flex items-center gap-3">
+                                {activeDemo.status === 'scheduled' &&
+                                  activeDemo.meetingLink &&
+                                  getDemoJoinState(
+                                    activeDemo.preferredDate,
+                                    activeDemo.preferredTimeSlot,
+                                    nowMs
+                                  ).canJoinNow && (
+                                    <a
+                                      href={activeDemo.meetingLink}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors"
+                                    >
+                                      <Video className="w-3.5 h-3.5" />
+                                      Join Meet
+                                    </a>
+                                  )}
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab('demos')}
+                                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-900"
+                                >
+                                  View Demo
+                                </button>
+                              </div>
                             </>
                           ) : (
                             <>
@@ -802,6 +914,75 @@ export function StudentPortal({
                               <span>{demo.adminNote}</span>
                             </div>
                           )}
+                          {demo.status === 'scheduled' && demo.meetingLink && (() => {
+                            const joinState = getDemoJoinState(
+                              demo.preferredDate,
+                              demo.preferredTimeSlot,
+                              nowMs
+                            );
+                            return (
+                              <div className="sm:col-span-2 mt-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-sky-900 inline-flex items-center gap-1.5">
+                                    <Video className="w-3.5 h-3.5 text-sky-600" />
+                                    Google Meet Link
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyMeetLink(demo.meetingLink!)}
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:text-sky-900"
+                                  >
+                                    <Copy className="w-3 h-3" />
+                                    Copy
+                                  </button>
+                                </div>
+                                <p className="font-[family-name:var(--font-mono)] text-[11px] text-slate-700 break-all">
+                                  {demo.meetingLink}
+                                </p>
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                  <span
+                                    className={`text-[11px] font-medium ${
+                                      joinState.phase === 'live'
+                                        ? 'text-emerald-700'
+                                        : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {joinState.label}
+                                  </span>
+                                  {joinState.canJoinNow ? (
+                                    <a
+                                      href={demo.meetingLink}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                      Join Google Meet
+                                    </a>
+                                  ) : joinState.phase === 'upcoming' ? (
+                                    <button
+                                      type="button"
+                                      disabled
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-200 text-slate-500 text-xs font-medium cursor-not-allowed"
+                                    >
+                                      <Clock className="w-3.5 h-3.5" />
+                                      Join Meet (Not time yet)
+                                    </button>
+                                  ) : (
+                                    <a
+                                      href={demo.meetingLink}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
+                                    >
+                                      Open Meet Link
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
 
@@ -1242,6 +1423,12 @@ export function StudentPortal({
           </form>
         </div>
       )}
+      <PortalNoticeModal
+        notices={popupNotices}
+        onDismissCurrent={() => setPopupNotices((prev) => prev.slice(1))}
+        onDismissAll={() => setPopupNotices([])}
+        onViewAssessments={() => setActiveTab('assessments')}
+      />
     </main>
   );
 }
