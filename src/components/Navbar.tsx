@@ -40,7 +40,7 @@ export function Navbar({
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/75 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-6 lg:px-8">
-        {/* Zone 1: Brand logo & wordmark */}
+        {/* Zone 1: Classic brand logo & wordmark */}
         <a
           href="#top"
           onClick={(e) => {
@@ -48,16 +48,30 @@ export function Navbar({
             setMobileOpen(false);
             onNavigateHome('#top');
           }}
-          className="inline-flex items-center gap-2.5 font-[family-name:var(--font-display)] text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-sm"
+          className="group inline-flex items-center gap-3 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-lg py-0.5"
         >
           <img
             src={ACADEMY_IMAGES.logo}
-            alt=""
+            alt="Skill Blog Academy crest"
             referrerPolicy="no-referrer"
-            className="h-9 w-9 object-contain mix-blend-multiply shrink-0"
+            className="h-11 w-11 rounded-xl bg-white/95 p-1 object-contain ring-1 ring-slate-900/12 shadow-xs transition-transform duration-200 group-hover:scale-[1.03] shrink-0"
           />
-          <span>
-            Skill <span className="text-sky-600">Blog</span> Academy
+          <span className="flex flex-col leading-none">
+            <span className="font-[family-name:var(--font-serif)] text-[20px] sm:text-[22px] font-bold tracking-tight text-slate-900">
+              <span className="italic text-[24px] sm:text-[26px] bg-gradient-to-br from-sky-600 via-sky-700 to-emerald-600 bg-clip-text text-transparent pr-[1px]">
+                S
+              </span>
+              kill{' '}
+              <span className="italic text-[24px] sm:text-[26px] bg-gradient-to-br from-sky-600 via-sky-700 to-emerald-600 bg-clip-text text-transparent pr-[1px]">
+                B
+              </span>
+              log
+            </span>
+            <span className="mt-1 inline-flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.32em] text-slate-600">
+              <span aria-hidden="true" className="h-[1px] w-3 bg-gradient-to-r from-sky-600 to-emerald-500" />
+              Academy
+              <span aria-hidden="true" className="h-[1px] w-3 bg-gradient-to-l from-sky-600 to-emerald-500" />
+            </span>
           </span>
         </a>
 

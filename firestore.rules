@@ -73,7 +73,9 @@ service cloud.firestore {
         'DSA & Problem Solving',
         'Interview Training',
         'Resume Preparations',
-        'Mock Interviews'
+        'Mock Interviews',
+        'Manual & Automation Testing',
+        'Playwright TypeScript'
       ];
     }
 

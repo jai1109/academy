@@ -57,6 +57,8 @@ export const ALLOWED_SOFTWARE_MODULES = [
   'DSA & Problem Solving',
   'Resume Preparations',
   'Mock Interviews',
+  'Manual & Automation Testing',
+  'Playwright TypeScript',
 ] as const;
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'jaibroreddy@gmail.com';
@@ -188,6 +190,46 @@ export const SOFTWARE_COURSES: SoftwareCourse[] = [
       'Dynamic programming & timed mock interviews',
     ],
     recommendedModules: ['Core Programming Track', 'DSA & Problem Solving'],
+  },
+  {
+    id: 'manual-automation-testing',
+    title: 'Manual & Automation Testing',
+    shortCode: 'QA',
+    level: 'Beginner',
+    durationWeeks: 12,
+    hoursPerWeek: 6,
+    monthlyFee: 2799,
+    accent: 'cyan',
+    summary:
+      'Complete QA engineering track covering test planning, bug lifecycle, API testing with Postman, and end-to-end UI test automation frameworks.',
+    outcome: 'Author real test suites, bug reports, API collections, and an automated regression framework.',
+    syllabus: [
+      'SDLC, STLC, test case design & equivalence partitioning',
+      'Defect lifecycle, Jira workflows & Agile sprint testing',
+      'REST API testing with Postman, assertions & collections',
+      'UI test automation fundamentals, Page Object Model & CI runs',
+    ],
+    recommendedModules: ['Manual & Automation Testing', 'Projects & Code Review'],
+  },
+  {
+    id: 'playwright-typescript',
+    title: 'Playwright with TypeScript',
+    shortCode: 'PW',
+    level: 'Intermediate',
+    durationWeeks: 8,
+    hoursPerWeek: 6,
+    monthlyFee: 2999,
+    accent: 'indigo',
+    summary:
+      'Build fast, reliable cross-browser end-to-end and API test suites using modern Microsoft Playwright with strongly typed TypeScript.',
+    outcome: 'Ship a CI-ready Playwright TypeScript framework with trace viewer, fixtures, and HTML reports.',
+    syllabus: [
+      'TypeScript essentials, async/await & strict typing for QA',
+      'Playwright locators, auto-waiting, assertions & browser contexts',
+      'Page Object Model, custom fixtures, API testing & network mocking',
+      'Parallel sharding, Trace Viewer debugging & GitHub Actions CI',
+    ],
+    recommendedModules: ['Playwright TypeScript', 'Projects & Code Review'],
   },
   {
     id: 'resume-preparations',
